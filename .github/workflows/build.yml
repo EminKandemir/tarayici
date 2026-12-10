@@ -25,7 +25,26 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
       - name: Xcode version
         run: xcodebuild -version
-      - name: Install XcodeGen
+      - name: RealityKit area-mode grep (informational)
+        continue-on-error: true
+        run: |
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "SDK: $SDK"
+          FILES="$(find "$SDK/System/Library/Frameworks" "$SDK/System/Library/PrivateFrameworks" \
+            -path '*Reality*' -name 'arm64*-apple-ios.swiftinterface' 2>/dev/null || true)"
+          if [ -z "$FILES" ]; then
+            echo "No RealityKit arm64 iOS .swiftinterface found under $SDK"
+            exit 0
+          fi
+          for f in $FILES; do
+            echo "=== $f"
+            echo "--- ObjectCaptureSession lines containing area (case-insensitive):"
+            grep -n 'ObjectCaptureSession' "$f" | grep -i 'area' \
+              || echo "not seen by this grep in this SDK"
+            echo "--- APIs used by the app (verify they exist):"
+            grep -n -E 'startDetecting|startCapturing|stateUpdates|func start\(imagesDirectory|isObjectMaskingEnabled|isSupported|enum Detail|case reduced|case medium' "$f" \
+              || echo "none seen by this grep in this file"
+          done
         run: brew install xcodegen
       - name: Generate project
         run: xcodegen
