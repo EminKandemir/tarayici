@@ -96,17 +96,7 @@ struct ScanListView: View {
             }
         case .detail(let id):
             if let meta = meta(for: id) {
-                // Yer tutucu: Görev 6 bunu model görüntüleyici/ölçüm ekranıyla değiştirir.
-                VStack(spacing: 12) {
-                    Text("Model hazır")
-                        .font(.title2)
-                    Text(store.modelURL(for: meta.id).path)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                .padding()
-                .navigationTitle(meta.name)
+                MeasureView(store: store, meta: meta)
             } else {
                 MissingScanView()
             }
