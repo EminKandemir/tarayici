@@ -7,6 +7,11 @@ struct TarayiciApp: App {
         root: URL.documentsDirectory.appendingPathComponent("Scans", isDirectory: true)
     )
 
+    init() {
+        // Log dosyası: uygulama yeniden açıldığında önceki oturumun son satırları görünür.
+        AppLog.shared.attachFile(URL.documentsDirectory.appendingPathComponent("log.txt"))
+    }
+
     var body: some Scene {
         WindowGroup {
             ScanListView(store: store)
