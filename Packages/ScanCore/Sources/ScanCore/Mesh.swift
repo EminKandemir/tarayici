@@ -25,3 +25,9 @@ public struct Mesh: Equatable, Sendable {
         return Mesh(positions: positions, triangles: triangles)
     }
 }
+
+/// Dışa aktarma meshi: model metre biriminde; kalibrasyon katsayısı ve metre -> mm
+/// dönüşümü köşe koordinatlarına işlenir.
+public func exportMesh(_ mesh: Mesh, scaleFactor: Double) -> Mesh {
+    mesh.scaled(by: Float(scaleFactor) * Mesh.metersToMillimeters)
+}

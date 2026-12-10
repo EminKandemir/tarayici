@@ -54,6 +54,11 @@ struct ExportView: View {
                     Text(verbatim: note)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    if meta.scaleFactor == 1 {
+                        Text("Uyarı: Bu tarama kalibre edilmemiş. Ölçüler birkaç mm sapabilir.")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Section {
                     Button("Dışa aktar") { startExport() }
@@ -134,13 +139,11 @@ struct ExportView: View {
             case .usdz:
                 try fm.copyItem(at: source, to: target)
             case .stl:
-                let mesh = try extractMesh(from: source)
-                    .scaled(by: Float(meta.scaleFactor) * Mesh.metersToMillimeters)
+                let mesh = try exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor)
                 let data = STLWriter.binary(mesh, header: "Tarayici mm scale=\(meta.scaleFactor)")
                 try data.write(to: target, options: .atomic)
             case .obj:
-                let mesh = try extractMesh(from: source)
-                    .scaled(by: Float(meta.scaleFactor) * Mesh.metersToMillimeters)
+                let mesh = try exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor)
                 try OBJWriter.text(mesh).write(to: target, atomically: true, encoding: .utf8)
             }
         } catch let error as MeshExtractionError {
