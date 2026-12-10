@@ -5,12 +5,15 @@ import ScanCore
 
 enum MeshExtractionError: Error, LocalizedError {
     case unsupportedFile(String)
+    case loadFailed(String)
     case noTriangles
 
     var errorDescription: String? {
         switch self {
         case .unsupportedFile(let ext):
             "Model dosyası açılamıyor (.\(ext) desteklenmiyor)."
+        case .loadFailed(let reason):
+            "Model dosyası okunamadı: \(reason)"
         case .noTriangles:
             "Modelde okunabilir üçgen bulunamadı."
         }
@@ -31,7 +34,19 @@ func loadAsset(from url: URL) throws -> MDLAsset {
     guard MDLAsset.canImportFileExtension(ext) else {
         throw MeshExtractionError.unsupportedFile(ext)
     }
-    return try MDLAsset(url: url, vertexDescriptor: nil, bufferAllocator: nil, preserveTopology: false)
+    // Bu init Swift'e `throws` olarak değil, `error: NSErrorPointer` ile gelir.
+    var loadError: NSError?
+    let asset = MDLAsset(
+        url: url,
+        vertexDescriptor: nil,
+        bufferAllocator: nil,
+        preserveTopology: false,
+        error: &loadError
+    )
+    if let loadError {
+        throw MeshExtractionError.loadFailed(loadError.localizedDescription)
+    }
+    return asset
 }
 
 /// Verilen varlıktaki tüm meshleri dünya koordinatında birleştirir (bkz. `extractMesh(from: URL)`).
