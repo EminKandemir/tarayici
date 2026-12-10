@@ -45,6 +45,7 @@ jobs:
             grep -n -E 'startDetecting|startCapturing|stateUpdates|func start\(imagesDirectory|isObjectMaskingEnabled|isSupported|enum Detail|case reduced|case medium' "$f" \
               || echo "none seen by this grep in this file"
           done
+      - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
         run: xcodegen
