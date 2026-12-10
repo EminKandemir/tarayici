@@ -85,9 +85,12 @@ struct ScanListView: View {
             }
         case .reconstruct(let id):
             if let meta = meta(for: id) {
-                ReconstructionView(store: store, meta: meta) {
-                    path = [.detail(id)]
-                }
+                ReconstructionView(
+                    store: store,
+                    meta: meta,
+                    onDone: { path = [.detail(id)] },
+                    onRecapture: { path = [.capture(id)] }
+                )
             } else {
                 MissingScanView()
             }

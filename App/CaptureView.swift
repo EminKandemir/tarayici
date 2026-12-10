@@ -80,6 +80,20 @@ struct CaptureView: View {
             fail("Bu cihaz 3D taramayı desteklemiyor (LiDAR'lı iPhone Pro gerekir)")
             return
         }
+        let completed = await captureUntilEnd()
+        // Apple: cihaz üstü model oluşturmadan önce ObjectCaptureSession serbest bırakılmalı.
+        // `captureUntilEnd` döndüğünde yerel referans gitmiştir; @State referansı da
+        // bırakılır ve ObjectCaptureView'un ekrandan kalkması için bir tur beklenir.
+        session = nil
+        guard completed, !Task.isCancelled else { return }
+        await Task.yield()
+        onFinished()
+    }
+
+    /// Oturumu açar ve `.completed` / `.failed` olana dek durumları izler.
+    /// Oturuma tek yerel referans bu fonksiyondadır; dönüşte bırakılır.
+    /// Dönüş: çekim tamamlandıysa true.
+    private func captureUntilEnd() async -> Bool {
         let newSession = ObjectCaptureSession()
         session = newSession
         let images = store.imagesFolder(for: meta.id)
@@ -89,34 +103,29 @@ struct CaptureView: View {
             AppLog.shared.add("Çekim oturumu açıldı (\(meta.mode.rawValue)): \(images.lastPathComponent)")
         } catch {
             fail("Çekim başlatılamadı: \(error.localizedDescription)")
-            session = nil
-            return
+            return false
         }
         for await newState in newSession.stateUpdates {
-            handle(newState, session: newSession)
-        }
-    }
-
-    private func handle(_ newState: ObjectCaptureSession.CaptureState, session current: ObjectCaptureSession) {
-        state = newState
-        AppLog.shared.add("Çekim durumu: \(newState)")
-        switch newState {
-        case .ready:
-            // Nesne modu: önce sınır kutusu algılanır, "Başla" algılamadan sonra çıkar.
-            // Alan modu: algılama yok, "Başla" doğrudan çekimi başlatır.
-            if meta.mode == .object {
-                _ = current.startDetecting()
+            state = newState
+            AppLog.shared.add("Çekim durumu: \(newState)")
+            switch newState {
+            case .ready:
+                // Nesne modu: önce sınır kutusu algılanır, "Başla" algılamadan sonra çıkar.
+                // Alan modu: algılama yok, "Başla" doğrudan çekimi başlatır.
+                if meta.mode == .object, !newSession.startDetecting() {
+                    AppLog.shared.add("Nesne algılama başlatılamadı")
+                }
+            case .completed:
+                AppLog.shared.add("Çekim tamamlandı")
+                return true
+            case .failed(let error):
+                fail("Çekim başarısız: \(error.localizedDescription)")
+                return false
+            default:
+                break
             }
-        case .completed:
-            AppLog.shared.add("Çekim tamamlandı")
-            // Model oluşturmadan önce çekim oturumu bırakılır (bellek).
-            session = nil
-            onFinished()
-        case .failed(let error):
-            fail("Çekim başarısız: \(error.localizedDescription)")
-        default:
-            break
         }
+        return false
     }
 
     private func cancelIfUnfinished() {
