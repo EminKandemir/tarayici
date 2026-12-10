@@ -19,6 +19,7 @@ struct MeasureView: View {
     @State private var useAverage = false
     @State private var samples: [Double] = []
 
+    @State private var showExport = false
     @State private var errorMessage: String?
     @State private var infoMessage: String?
     @FocusState private var realFieldFocused: Bool
@@ -67,7 +68,13 @@ struct MeasureView: View {
         .navigationTitle(meta.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .sheet(isPresented: $showExport) {
+            ExportView(store: store, meta: meta)
+        }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Dışa aktar") { showExport = true }
+            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Bitti") { realFieldFocused = false }
