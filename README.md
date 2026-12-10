@@ -1,0 +1,71 @@
+# Tarayıcı
+
+iPhone'un LiDAR sensörüyle araç parçalarını 3B tarayan, ölçüm alan, kalibre eden ve STL/OBJ olarak dışa aktaran iOS uygulaması.
+
+## Gereksinimler
+
+- LiDAR'lı iPhone (Pro modeller)
+- iOS 18 veya üstü
+- Windows PC, USB kablosu
+- Apple ID (ücretsiz hesap yeterli)
+
+## Kurulum
+
+Uygulama App Store'da değildir. GitHub Actions'ın derlediği `.ipa` dosyasını Sideloadly ile iPhone'una kendin yüklersin.
+
+### 1. IPA dosyasını indir
+
+1. Depoyu aç: https://github.com/EminKandemir/tarayici
+2. **Actions** sekmesine git.
+3. `feat/v1` dalındaki (ileride `main`) en son başarılı **build** çalışmasını seç.
+4. Sayfanın altındaki **Artifacts** bölümünden `Tarayici-ipa` dosyasını indir.
+5. İnen zip dosyasını aç; içinden `Tarayici.ipa` çıkar.
+
+### 2. Sideloadly'yi kur
+
+1. https://sideloadly.io adresinden Sideloadly'yi indir ve kur.
+2. Sideloadly sitesindeki yönergelere göre iTunes / Apple aygıt sürücülerini de kur (Windows'ta iPhone'un tanınması için gerekir).
+
+### 3. iPhone'da Geliştirici Modu
+
+1. **Ayarlar > Gizlilik ve Güvenlik > Geliştirici Modu** yolunu aç ve etkinleştir.
+2. iPhone yeniden başlar; açılışta onayla.
+
+### 4. Yükle
+
+1. iPhone'u kabloyla bilgisayara bağla; telefonda **Bu Bilgisayara Güven** sorusuna onay ver.
+2. Sideloadly'yi aç; `Tarayici.ipa` dosyasını pencereye sürükle.
+3. Apple ID'ni gir (ücretsiz hesap çalışır) ve **Start**'a bas.
+4. Apple ID yalnızca kendi bilgisayarındaki Sideloadly'ye girilir. Bu depoya hiçbir yerde yazılmaz, depoda saklanmaz.
+
+### 5. Geliştiriciye güven
+
+Yükleme bittikten sonra iPhone'da:
+**Ayarlar > Genel > VPN ve Cihaz Yönetimi** > geliştirici profilin (Apple ID'n) > **Güven**.
+
+### Ücretsiz Apple ID sınırları
+
+- Uygulama **7 günde bir yeniden yüklenmelidir** (aynı adımları tekrarla; önce önemli taramaları dışa aktar).
+- Aynı anda en fazla **3** yan yüklenmiş uygulama olabilir.
+
+## Kullanım
+
+1. **Yeni tarama**: bir ad ver ve modu seç.
+   - **Alan**: araçta takılı duran parçalar (ör. motor bölmesi).
+   - **Nesne**: sökülmüş, masada duran ve etrafında dönülerek taranan parçalar.
+2. **Tarama**: telefonu yavaşça gezdirerek yüzeyi doldur.
+3. **Model oluşturma**: taramayı bitirince model oluşturulur.
+4. **Ölçüm**: modelde iki noktaya dokun, mesafe gösterilir.
+5. **Kalibre et**: kumpasla ölçtüğün gerçek değeri milimetre olarak gir (ör. `120,5`). Model ölçeği buna göre düzeltilir.
+6. **Dışa aktar**: STL veya OBJ, birim milimetre. Fusion 360'ta içe aktarırken birimi **mm** seç.
+
+### İpuçları
+
+- Siyah ve parlak yüzeyler LiDAR'ı bozar. Mat sprey veya talk pudrası ile matlaştır.
+- **Log** ekranı hata ayıklama içindir; sorun olursa buradaki kayıtlara bak.
+
+## Bilinen sınırlar
+
+- **Alan** modu nesne algılamayı atlayarak çalışır. Gerçek cihazda doğrulanması gerekir.
+- Cihaz üzerindeki model ayrıntı düzeyi "reduced"dır (azaltılmış).
+- Doğruluk: **Nesne** modunda hedef ±1 mm'dir (hedef, garanti değil). **Alan** modunda birkaç mm beklenmelidir.
