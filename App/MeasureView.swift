@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import SceneKit
 import ScanCore
 
 /// Model görüntüleme, iki nokta arası ölçüm (mm) ve ölçek kalibrasyonu.
@@ -9,7 +10,7 @@ struct MeasureView: View {
     private let store: ScanStore
 
     @State private var meta: ScanMeta
-    @State private var mesh: Mesh?
+    @State private var model: LoadedModel?
     @State private var markerRadius: Float = 0.002
     @State private var picks: [SIMD3<Float>] = []
     @State private var magnifier: UIImage?
@@ -38,19 +39,22 @@ struct MeasureView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
-                ModelViewer(
-                    modelURL: store.modelURL(for: meta.id),
-                    markers: picks,
-                    markerRadius: markerRadius,
-                    onPick: handlePick,
-                    onMagnifier: { magnifier = $0 },
-                    onError: fail
-                )
-                if mesh == nil, errorMessage == nil {
-                    Text("Model ölçüm için hazırlanıyor…")
-                        .padding(8)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                        .padding()
+                if let model {
+                    ModelViewer(
+                        scene: model.scene,
+                        markers: picks,
+                        markerRadius: markerRadius,
+                        onPick: handlePick,
+                        onMagnifier: { magnifier = $0 }
+                    )
+                } else {
+                    Color(uiColor: .secondarySystemBackground)
+                    if errorMessage == nil {
+                        Text("Model hazırlanıyor…")
+                            .padding(8)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                            .padding()
+                    }
                 }
                 if let magnifier {
                     MagnifierView(image: magnifier)
@@ -62,7 +66,7 @@ struct MeasureView: View {
         }
         .navigationTitle(meta.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadMesh() }
+        .task { await load() }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -135,21 +139,22 @@ struct MeasureView: View {
         value.formatted(.number.precision(.fractionLength(1)).locale(Self.turkish))
     }
 
-    // MARK: - Mesh
+    // MARK: - Yükleme
 
-    /// Mesh bir kez, ana thread dışında çıkarılır.
-    private func loadMesh() async {
-        guard mesh == nil else { return }
+    /// Sahne ve mesh bir kez, aynı `MDLAsset`'ten, ana thread dışında üretilir
+    /// (`MDLAsset` arka plan görevinden çıkmaz; MainActor'a yalnızca `LoadedModel` gelir).
+    private func load() async {
+        guard model == nil else { return }
         let url = store.modelURL(for: meta.id)
         do {
-            let extracted = try await Task.detached(priority: .userInitiated) {
-                try extractMesh(from: url)
+            let loaded = try await Task.detached(priority: .userInitiated) {
+                try loadModel(from: url)
             }.value
-            mesh = extracted
-            markerRadius = Self.markerRadius(for: extracted)
-            AppLog.shared.add("Ölçüm meshi hazır: \(extracted.positions.count) köşe, \(extracted.triangles.count) üçgen")
+            markerRadius = Self.markerRadius(for: loaded.mesh)
+            model = loaded
+            AppLog.shared.add("Ölçüm meshi hazır: \(loaded.mesh.positions.count) köşe, \(loaded.mesh.triangles.count) üçgen")
         } catch {
-            fail("Model ölçüm için okunamadı: \(error.localizedDescription)")
+            fail("Model açılamadı: \(error.localizedDescription)")
         }
     }
 
@@ -168,10 +173,7 @@ struct MeasureView: View {
     // MARK: - Ölçüm
 
     private func handlePick(_ hit: SIMD3<Float>?) {
-        guard let mesh else {
-            infoMessage = "Model hâlâ hazırlanıyor, biraz bekle."
-            return
-        }
+        guard let mesh = model?.mesh else { return }
         guard let hit else {
             infoMessage = "Modelin üstüne dokun."
             return

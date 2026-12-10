@@ -22,12 +22,20 @@ enum MeshExtractionError: Error, LocalizedError {
 /// Sadece `.triangles` geometrili submesh'ler okunur; UInt8/UInt16/UInt32 indeks desteklenir.
 /// Ağır iş: ana thread dışında çağrılmalıdır.
 func extractMesh(from url: URL) throws -> Mesh {
+    try extractMesh(from: loadAsset(from: url))
+}
+
+/// Ortak yükleme yolu: görüntüleyici sahnesi ve ölçüm/dışa aktarma meshi aynı varlıktan gelir.
+func loadAsset(from url: URL) throws -> MDLAsset {
     let ext = url.pathExtension.lowercased()
     guard MDLAsset.canImportFileExtension(ext) else {
         throw MeshExtractionError.unsupportedFile(ext)
     }
-    let asset = try MDLAsset(url: url, vertexDescriptor: nil, bufferAllocator: nil, preserveTopology: false)
+    return try MDLAsset(url: url, vertexDescriptor: nil, bufferAllocator: nil, preserveTopology: false)
+}
 
+/// Verilen varlıktaki tüm meshleri dünya koordinatında birleştirir (bkz. `extractMesh(from: URL)`).
+func extractMesh(from asset: MDLAsset) throws -> Mesh {
     var meshes: [Mesh] = []
     for i in 0..<asset.count {
         collectMeshes(from: asset.object(at: i), into: &meshes)

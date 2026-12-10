@@ -3,11 +3,12 @@ import SceneKit
 import UIKit
 import simd
 
-/// `model.usdz`'yi SceneKit ile gösterir. Sahne `SCNScene(url:)` ile yüklenir ve kök düğüm
-/// yeniden ölçeklenmez/ortalanmaz; böylece hitTest dünya koordinatları `extractMesh` ile aynı
-/// çerçevededir (metre). Dokunma: anında seçim. Basılı tutma: köşede 2× büyüteç, bırakınca seçim.
+/// Modeli SceneKit ile gösterir. Sahne `loadModel` ile ölçüm meshiyle aynı `MDLAsset`'ten
+/// (`SCNScene(mdlAsset:)`) gelir ve kök düğüm yeniden ölçeklenmez/ortalanmaz; böylece hitTest
+/// dünya koordinatları mesh ile aynı çerçevededir (metre).
+/// Dokunma: anında seçim. Basılı tutma: köşede 2× büyüteç, bırakınca seçim.
 struct ModelViewer: UIViewRepresentable {
-    let modelURL: URL
+    let scene: SCNScene
     /// Seçilmiş (köşeye yapıştırılmış) noktalar, dünya koordinatı.
     let markers: [SIMD3<Float>]
     let markerRadius: Float
@@ -15,10 +16,12 @@ struct ModelViewer: UIViewRepresentable {
     let onPick: (SIMD3<Float>?) -> Void
     /// Basılı tutarken büyüteç görüntüsü; bırakınca nil.
     let onMagnifier: (UIImage?) -> Void
-    let onError: (String) -> Void
 
     /// Büyüteçte gösterilen kaynak alanın kenarı (pt). Görüntü 2× büyütülerek gösterilir.
     static let magnifierSourceSide: CGFloat = 60
+    /// Model düğümleri SceneKit varsayılanı 1'de kalır; işaretçiler 2'dedir ve hitTest'e girmez.
+    static let modelCategory = 1
+    static let markerCategory = 2
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -30,14 +33,8 @@ struct ModelViewer: UIViewRepresentable {
         view.autoenablesDefaultLighting = true
         view.backgroundColor = .secondarySystemBackground
 
-        do {
-            let scene = try SCNScene(url: modelURL, options: nil)
-            scene.rootNode.addChildNode(context.coordinator.markerRoot)
-            view.scene = scene
-        } catch {
-            let message = "Model gösterilemedi: \(error.localizedDescription)"
-            Task { @MainActor in onError(message) }
-        }
+        scene.rootNode.addChildNode(context.coordinator.markerRoot)
+        view.scene = scene
 
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
@@ -72,6 +69,7 @@ struct ModelViewer: UIViewRepresentable {
             self.parent = parent
             super.init()
             markerRoot.name = "olcumIsaretleri"
+            markerRoot.categoryBitMask = ModelViewer.markerCategory
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
@@ -94,22 +92,14 @@ struct ModelViewer: UIViewRepresentable {
         }
 
         private func pick(at point: CGPoint, in view: SCNView) {
-            let hits = view.hitTest(point, options: nil)
-            guard let hit = hits.first(where: { !isMarker($0.node) }) else {
+            // Sadece model kategorisi: işaretçi küresine dokunulsa da altındaki model bulunur.
+            let hits = view.hitTest(point, options: [.categoryBitMask: ModelViewer.modelCategory])
+            guard let hit = hits.first else {
                 parent.onPick(nil)
                 return
             }
             let w = hit.worldCoordinates
             parent.onPick(SIMD3<Float>(Float(w.x), Float(w.y), Float(w.z)))
-        }
-
-        private func isMarker(_ node: SCNNode) -> Bool {
-            var current: SCNNode? = node
-            while let n = current {
-                if n === markerRoot { return true }
-                current = n.parent
-            }
-            return false
         }
 
         /// SCNView anlık görüntüsünden dokunma çevresini kırpar (gösterimde 2×).
@@ -139,6 +129,7 @@ struct ModelViewer: UIViewRepresentable {
                 let node = SCNNode(geometry: sphere)
                 node.simdPosition = position
                 node.renderingOrder = 100
+                node.categoryBitMask = ModelViewer.markerCategory
                 markerRoot.addChildNode(node)
             }
 
@@ -151,6 +142,7 @@ struct ModelViewer: UIViewRepresentable {
                 line.firstMaterial = overlayMaterial(.systemYellow)
                 let node = SCNNode(geometry: line)
                 node.renderingOrder = 101
+                node.categoryBitMask = ModelViewer.markerCategory
                 markerRoot.addChildNode(node)
             }
         }
