@@ -17,6 +17,7 @@ struct ScanListView: View {
     @State private var path: [ScanRoute] = []
     @State private var showNewScan = false
     @State private var errorMessage: String?
+    @State private var pendingDelete: ScanMeta?
 
     init(store: ScanStore) {
         self.store = store
@@ -44,6 +45,11 @@ struct ScanListView: View {
                         ScanRow(meta: meta)
                     }
                     .foregroundStyle(.primary)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        // `role: .destructive` kullanılmaz: satırı onaydan önce listeden düşürür.
+                        Button("Sil") { pendingDelete = meta }
+                            .tint(.red)
+                    }
                 }
             }
             .navigationTitle("Taramalar")
@@ -64,6 +70,18 @@ struct ScanListView: View {
                     showNewScan = false
                     create(name: name, mode: mode)
                 }
+            }
+            .confirmationDialog(
+                deleteTitle,
+                isPresented: Binding(
+                    get: { pendingDelete != nil },
+                    set: { if !$0 { pendingDelete = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDelete
+            ) { meta in
+                Button("Sil", role: .destructive) { delete(meta) }
+                Button("Vazgeç", role: .cancel) {}
             }
             .onAppear { reload() }
             .onChange(of: path) { reload() }
@@ -96,7 +114,9 @@ struct ScanListView: View {
             }
         case .detail(let id):
             if let meta = meta(for: id) {
-                MeasureView(store: store, meta: meta)
+                MeasureView(store: store, meta: meta) {
+                    path = [.capture(id)]
+                }
             } else {
                 MissingScanView()
             }
@@ -130,9 +150,27 @@ struct ScanListView: View {
         }
     }
 
+    private var deleteTitle: String {
+        guard let pendingDelete else { return "" }
+        return "\(pendingDelete.name) silinsin mi? Fotoğraflar ve model kalıcı olarak silinir."
+    }
+
+    private func delete(_ meta: ScanMeta) {
+        pendingDelete = nil
+        do {
+            try store.delete(id: meta.id)
+            AppLog.shared.add("Tarama silindi: \(meta.name)")
+            reload()
+        } catch {
+            errorMessage = "Tarama silinemedi: \(error.localizedDescription)"
+            AppLog.shared.add("Tarama silinemedi: \(meta.name): \(error)")
+        }
+    }
+
     private func reload() {
         do {
             scans = try store.list()
+            errorMessage = nil
         } catch {
             errorMessage = "Taramalar okunamadı: \(error.localizedDescription)"
             AppLog.shared.add("Taramalar okunamadı: \(error)")
@@ -154,7 +192,18 @@ private struct ScanRow: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
+            Text(verbatim: calibrationText)
+                .font(.footnote)
+                .foregroundStyle(meta.scaleFactor == 1 ? Color.orange : Color.secondary)
         }
+    }
+
+    private var calibrationText: String {
+        guard meta.scaleFactor != 1 else { return "Kalibre edilmemiş" }
+        let factor = meta.scaleFactor.formatted(
+            .number.precision(.fractionLength(4)).locale(Locale(identifier: "tr_TR"))
+        )
+        return "Ölçek ×\(factor)"
     }
 }
 

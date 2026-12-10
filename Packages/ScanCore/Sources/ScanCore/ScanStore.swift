@@ -88,6 +88,26 @@ public final class ScanStore: Sendable {
         return result.sorted { $0.createdAt > $1.createdAt }
     }
 
+    /// Yeniden çekim hazırlığı: Images/ boşaltılır (klasör yeniden oluşturulur),
+    /// model.usdz silinir, ölçek katsayısı 1'e döner ve kaydedilir.
+    @discardableResult
+    public func resetForRecapture(_ meta: ScanMeta) throws -> ScanMeta {
+        let fm = FileManager.default
+        let images = imagesFolder(for: meta.id)
+        if fm.fileExists(atPath: images.path) {
+            try fm.removeItem(at: images)
+        }
+        try fm.createDirectory(at: images, withIntermediateDirectories: true)
+        let model = modelURL(for: meta.id)
+        if fm.fileExists(atPath: model.path) {
+            try fm.removeItem(at: model)
+        }
+        var updated = meta
+        updated.scaleFactor = 1
+        try save(updated)
+        return updated
+    }
+
     public func delete(id: UUID) throws {
         let dir = folder(for: id)
         guard FileManager.default.fileExists(atPath: dir.path) else { return }

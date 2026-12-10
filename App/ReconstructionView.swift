@@ -47,21 +47,22 @@ struct ReconstructionView: View {
                 Text(verbatim: "%\(Int(progress * 100))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                Text("Uygulamayı açık tut, ekranı kilitleme.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
         }
         .padding()
         .navigationTitle("Model oluşturuluyor")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: attempt) { await run() }
-        .onDisappear { session?.cancel() }
-        .confirmationDialog(
-            "Çekilen fotoğraflar silinecek. Devam edilsin mi?",
-            isPresented: $confirmRecapture,
-            titleVisibility: .visible
-        ) {
-            Button("Sil ve yeniden çek", role: .destructive) { recapture() }
-            Button("Vazgeç", role: .cancel) {}
+        .onAppear { IdleTimer.acquire() }
+        .onDisappear {
+            IdleTimer.release()
+            session?.cancel()
         }
+        .recaptureConfirmation(isPresented: $confirmRecapture) { recapture() }
     }
 
     private func run() async {
@@ -124,15 +125,10 @@ struct ReconstructionView: View {
         return "İşlem beklenmedik şekilde sona erdi"
     }
 
-    /// Images/ klasörünü boşaltır (klasör yeniden oluşturulur) ve çekime döner.
+    /// Images/ boşaltılır, varsa model ve kalibrasyon sıfırlanır, çekime dönülür.
     private func recapture() {
-        let fm = FileManager.default
-        let images = store.imagesFolder(for: meta.id)
         do {
-            if fm.fileExists(atPath: images.path) {
-                try fm.removeItem(at: images)
-            }
-            try fm.createDirectory(at: images, withIntermediateDirectories: true)
+            try store.resetForRecapture(meta)
             AppLog.shared.add("Fotoğraflar silindi, yeniden çekime dönülüyor: \(meta.name)")
             onRecapture()
         } catch {

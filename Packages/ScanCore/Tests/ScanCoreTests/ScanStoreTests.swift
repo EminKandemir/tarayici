@@ -49,6 +49,22 @@ final class ScanStoreTests: XCTestCase {
         XCTAssertTrue(try store.list().isEmpty)
     }
 
+    func testResetForRecaptureClearsImagesModelAndScale() throws {
+        var m = try store.create(name: "A", mode: .object)
+        m.scaleFactor = 1.25
+        try store.save(m)
+        let fm = FileManager.default
+        try Data("jpg".utf8).write(to: store.imagesFolder(for: m.id).appendingPathComponent("1.heic"))
+        try Data("usdz".utf8).write(to: store.modelURL(for: m.id))
+
+        let reset = try store.resetForRecapture(m)
+
+        XCTAssertEqual(reset.scaleFactor, 1)
+        XCTAssertEqual(try store.list().first?.scaleFactor, 1)
+        XCTAssertFalse(fm.fileExists(atPath: store.modelURL(for: m.id).path))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: store.imagesFolder(for: m.id).path), [])
+    }
+
     func testCorruptMetaIsSkipped() throws {
         let good = try store.create(name: "iyi", mode: .object)
         let bad = try store.create(name: "kötü", mode: .object)

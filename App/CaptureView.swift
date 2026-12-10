@@ -47,7 +47,11 @@ struct CaptureView: View {
         .navigationTitle(meta.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await runSession() }
-        .onDisappear { cancelIfUnfinished() }
+        .onAppear { IdleTimer.acquire() }
+        .onDisappear {
+            IdleTimer.release()
+            cancelIfUnfinished()
+        }
     }
 
     @ViewBuilder

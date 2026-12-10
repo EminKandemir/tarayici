@@ -8,6 +8,7 @@ import ScanCore
 /// mesafesini kullanır; böylece yeniden kalibrasyon önceki katsayının üstüne eklenmez.
 struct MeasureView: View {
     private let store: ScanStore
+    private let onRecapture: () -> Void
 
     @State private var meta: ScanMeta
     @State private var model: LoadedModel?
@@ -20,14 +21,16 @@ struct MeasureView: View {
     @State private var samples: [Double] = []
 
     @State private var showExport = false
+    @State private var confirmRecapture = false
     @State private var errorMessage: String?
     @State private var infoMessage: String?
     @FocusState private var realFieldFocused: Bool
 
     private static let maxSamples = 3
 
-    init(store: ScanStore, meta: ScanMeta) {
+    init(store: ScanStore, meta: ScanMeta, onRecapture: @escaping () -> Void) {
         self.store = store
+        self.onRecapture = onRecapture
         _meta = State(initialValue: meta)
     }
 
@@ -75,11 +78,15 @@ struct MeasureView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("Dışa aktar") { showExport = true }
             }
+            ToolbarItem(placement: .secondaryAction) {
+                Button("Yeniden çek", role: .destructive) { confirmRecapture = true }
+            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Bitti") { realFieldFocused = false }
             }
         }
+        .recaptureConfirmation(isPresented: $confirmRecapture) { recapture() }
     }
 
     private var panel: some View {
@@ -160,6 +167,12 @@ struct MeasureView: View {
             markerRadius = Self.markerRadius(for: loaded.mesh)
             model = loaded
             AppLog.shared.add("Ölçüm meshi hazır: \(loaded.mesh.positions.count) köşe, \(loaded.mesh.triangles.count) üçgen")
+            if let box = Self.bounds(of: loaded.mesh) {
+                let size = (box.upper - box.lower) * Mesh.metersToMillimeters
+                AppLog.shared.add(
+                    "Model boyutu (ham): \(formatMillimeters(Double(size.x))) × \(formatMillimeters(Double(size.y))) × \(formatMillimeters(Double(size.z))) mm"
+                )
+            }
         } catch {
             fail("Model açılamadı: \(error.localizedDescription)")
         }
@@ -167,14 +180,20 @@ struct MeasureView: View {
 
     /// İşaretçi küre yarıçapı: model köşegeninin %0,6'sı (en az 0,5 mm).
     private static func markerRadius(for mesh: Mesh) -> Float {
-        guard var lower = mesh.positions.first else { return 0.002 }
+        guard let box = bounds(of: mesh) else { return 0.002 }
+        let diagonal = Float(distanceMeters(box.lower, box.upper))
+        return max(diagonal * 0.006, 0.0005)
+    }
+
+    /// Eksen hizalı sınır kutusu (alt, üst köşe), model biriminde (metre). Boş meshte nil.
+    private static func bounds(of mesh: Mesh) -> (lower: SIMD3<Float>, upper: SIMD3<Float>)? {
+        guard var lower = mesh.positions.first else { return nil }
         var upper = lower
         for p in mesh.positions {
             lower = pointwiseMin(lower, p)
             upper = pointwiseMax(upper, p)
         }
-        let diagonal = Float(distanceMeters(lower, upper))
-        return max(diagonal * 0.006, 0.0005)
+        return (lower, upper)
     }
 
     // MARK: - Ölçüm
@@ -259,6 +278,19 @@ struct MeasureView: View {
         errorMessage = nil
         infoMessage = "Kalibre edildi."
         AppLog.shared.add("Kalibre edildi: \(meta.name), katsayı \(factor)")
+    }
+
+    // MARK: - Yeniden çekim
+
+    /// Fotoğraflar ve model silinir, kalibrasyon sıfırlanır, çekime dönülür.
+    private func recapture() {
+        do {
+            meta = try store.resetForRecapture(meta)
+            AppLog.shared.add("Fotoğraflar ve model silindi, yeniden çekime dönülüyor: \(meta.name)")
+            onRecapture()
+        } catch {
+            fail("Yeniden çekim hazırlanamadı: \(error.localizedDescription)")
+        }
     }
 
     private func fail(_ message: String) {
