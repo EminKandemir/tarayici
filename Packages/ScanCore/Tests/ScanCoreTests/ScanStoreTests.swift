@@ -77,5 +77,6 @@ final class ScanStoreTests: XCTestCase {
         XCTAssertEqual(exportFileName(name: "Konsol cebi / sol", ext: "stl"), "Konsol_cebi___sol.stl")
         XCTAssertEqual(exportFileName(name: "  ", ext: "stl"), "tarama.stl")
         XCTAssertEqual(exportFileName(name: "Ön göğüs", ext: "stl"), "Ön_göğüs.stl")
+        XCTAssertEqual(exportFileName(name: "Fare", ext: "3mf", suffix: "_mm"), "Fare_mm.3mf")
     }
 }

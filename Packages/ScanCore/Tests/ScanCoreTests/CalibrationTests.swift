@@ -31,4 +31,33 @@ final class CalibrationTests: XCTestCase {
         XCTAssertEqual(average([1, 2, 3]), 2)
         XCTAssertNil(average([]))
     }
+
+    func testFitScaleFactorSinglePairMatchesScaleFactor() throws {
+        let pair = CalibrationPair(measuredMeters: 0.1, realMillimeters: 120)
+        XCTAssertEqual(try fitScaleFactor([pair]), 1.2, accuracy: 1e-9)
+    }
+
+    func testFitScaleFactorLeastSquares() throws {
+        // s = (0.1·0.1 + 0.2·0.21) / (0.01 + 0.04) = 0.052 / 0.05 = 1.04
+        let pairs = [
+            CalibrationPair(measuredMeters: 0.1, realMillimeters: 100),
+            CalibrationPair(measuredMeters: 0.2, realMillimeters: 210),
+        ]
+        let s = try fitScaleFactor(pairs)
+        XCTAssertEqual(s, 1.04, accuracy: 1e-9)
+        XCTAssertEqual(residualMillimeters(pairs[0], scaleFactor: s), 4, accuracy: 1e-9)
+        XCTAssertEqual(residualMillimeters(pairs[1], scaleFactor: s), -2, accuracy: 1e-9)
+    }
+
+    func testFitScaleFactorRejectsBadInput() {
+        XCTAssertThrowsError(try fitScaleFactor([])) {
+            XCTAssertEqual($0 as? CalibrationError, .noPairs)
+        }
+        XCTAssertThrowsError(try fitScaleFactor([CalibrationPair(measuredMeters: 0, realMillimeters: 10)])) {
+            XCTAssertEqual($0 as? CalibrationError, .nonPositiveMeasured)
+        }
+        XCTAssertThrowsError(try fitScaleFactor([CalibrationPair(measuredMeters: 0.1, realMillimeters: 0)])) {
+            XCTAssertEqual($0 as? CalibrationError, .nonPositiveReal)
+        }
+    }
 }

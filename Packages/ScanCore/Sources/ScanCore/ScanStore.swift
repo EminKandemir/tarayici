@@ -116,10 +116,11 @@ public final class ScanStore: Sendable {
 }
 
 /// Dışa aktarma dosya adı: `/ \ : * ? " < > |` ve boşluk -> `_`; boş ad -> "tarama".
-public func exportFileName(name: String, ext: String) -> String {
+/// `suffix` uzantıdan önce eklenir (ör. birim için "_mm").
+public func exportFileName(name: String, ext: String, suffix: String = "") -> String {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let base = trimmed.isEmpty ? "tarama" : trimmed
     let bad = Set<Character>(["/", "\\", ":", "*", "?", "\"", "<", ">", "|", " "])
     let cleaned = String(base.map { bad.contains($0) ? "_" : $0 })
-    return "\(cleaned).\(ext)"
+    return "\(cleaned)\(suffix).\(ext)"
 }

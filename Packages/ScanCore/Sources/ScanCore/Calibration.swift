@@ -3,6 +3,37 @@ import Foundation
 public enum CalibrationError: Error, Equatable {
     case nonPositiveMeasured
     case nonPositiveReal
+    case noPairs
+}
+
+/// Bir kalibrasyon olcumu: modelde olculen ham mesafe (metre) ve kumpasla olculen gercek uzunluk (mm).
+public struct CalibrationPair: Equatable, Sendable {
+    public var measuredMeters: Double
+    public var realMillimeters: Double
+
+    public init(measuredMeters: Double, realMillimeters: Double) {
+        self.measuredMeters = measuredMeters
+        self.realMillimeters = realMillimeters
+    }
+}
+
+/// Birden cok olcumden olcek katsayisi: orijinden gecen en kucuk kareler,
+/// s = Σ(m · r) / Σ(m²) (r metre). Uzun olcumler daha agir basar; nokta secme hatasi
+/// mesafeden bagimsiz oldugu icin bu dogru agirliktir.
+public func fitScaleFactor(_ pairs: [CalibrationPair]) throws -> Double {
+    guard !pairs.isEmpty else { throw CalibrationError.noPairs }
+    for pair in pairs {
+        guard pair.measuredMeters > 0 else { throw CalibrationError.nonPositiveMeasured }
+        guard pair.realMillimeters > 0 else { throw CalibrationError.nonPositiveReal }
+    }
+    let numerator = pairs.reduce(0) { $0 + $1.measuredMeters * $1.realMillimeters / 1000 }
+    let denominator = pairs.reduce(0) { $0 + $1.measuredMeters * $1.measuredMeters }
+    return numerator / denominator
+}
+
+/// Katsayi uygulandiktan sonra kalan hata (mm): olculen − gercek.
+public func residualMillimeters(_ pair: CalibrationPair, scaleFactor: Double) -> Double {
+    pair.measuredMeters * scaleFactor * 1000 - pair.realMillimeters
 }
 
 /// Olcek katsayisi: (gercek mm / 1000) / olculen metre.

@@ -17,8 +17,9 @@ struct MeasureView: View {
     @State private var magnifier: UIImage?
 
     @State private var realText = ""
-    @State private var useAverage = false
-    @State private var samples: [Double] = []
+    @State private var useMulti = false
+    @State private var pairs: [CalibrationPair] = []
+    @State private var openEdges: Int?
 
     @State private var showExport = false
     @State private var confirmRecapture = false
@@ -26,7 +27,7 @@ struct MeasureView: View {
     @State private var infoMessage: String?
     @FocusState private var realFieldFocused: Bool
 
-    private static let maxSamples = 3
+    private static let maxPairs = 6
 
     init(store: ScanStore, meta: ScanMeta, onRecapture: @escaping () -> Void) {
         self.store = store
@@ -72,7 +73,7 @@ struct MeasureView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .sheet(isPresented: $showExport) {
-            ExportView(store: store, meta: meta)
+            ExportView(store: store, meta: meta, openEdges: openEdges)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -124,18 +125,25 @@ struct MeasureView: View {
                     .buttonStyle(.borderedProminent)
             }
 
-            Toggle("3 ölçüm ortalaması", isOn: $useAverage)
-                .onChange(of: useAverage) { samples = [] }
+            Toggle("Birden çok ölçümle kalibre et", isOn: $useMulti)
+                .onChange(of: useMulti) { pairs = [] }
 
-            if useAverage {
+            if useMulti {
+                Text("Farklı yönlerde 2–6 uzunluk ölç; en uzunları seç. Her biri için iki nokta, gerçek mm, \"Ölçümü ekle\".")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                ForEach(Array(pairs.enumerated()), id: \.offset) { index, pair in
+                    Text(verbatim: "\(index + 1)) gerçek \(formatMillimeters(pair.realMillimeters)) mm · model \(formatMillimeters(pair.measuredMeters * 1000)) mm (ham)")
+                        .font(.footnote.monospacedDigit())
+                }
                 HStack {
-                    Text(verbatim: "Ölçümler: \(samples.count)/\(Self.maxSamples)")
+                    Text(verbatim: "Ölçümler: \(pairs.count)/\(Self.maxPairs)")
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Ölçümü ekle") { addSample() }
-                        .disabled(rawMeters == nil || samples.count >= Self.maxSamples)
-                    if !samples.isEmpty {
-                        Button("Sıfırla") { samples = [] }
+                    Button("Ölçümü ekle") { addPair() }
+                        .disabled(rawMeters == nil || pairs.count >= Self.maxPairs)
+                    if !pairs.isEmpty {
+                        Button("Sıfırla") { pairs = [] }
                     }
                 }
             }
@@ -166,6 +174,15 @@ struct MeasureView: View {
             }.value
             markerRadius = Self.markerRadius(for: loaded.mesh)
             model = loaded
+            if meta.mode == .object {
+                let mesh = loaded.mesh
+                let edges = await Task.detached(priority: .utility) { boundaryEdgeCount(mesh) }.value
+                openEdges = edges
+                AppLog.shared.add("Açık kenar sayısı: \(edges)")
+                if edges > 0 {
+                    infoMessage = "Model kapalı değil (\(edges) açık kenar): alt ya da bazı yüzler yakalanmamış. Gerekirse nesneyi çevirip yeniden çek."
+                }
+            }
             AppLog.shared.add("Ölçüm meshi hazır: \(loaded.mesh.positions.count) köşe, \(loaded.mesh.triangles.count) üçgen")
             if let box = Self.bounds(of: loaded.mesh) {
                 let size = (box.upper - box.lower) * Mesh.metersToMillimeters
@@ -216,44 +233,57 @@ struct MeasureView: View {
         picks = picks.count >= 2 ? [vertex] : picks + [vertex]
     }
 
-    private func addSample() {
+    /// Seçili iki nokta + girilen gerçek uzunluk -> kalibrasyon çifti. Hata varsa mesaj gösterip nil döner.
+    private func currentPair() -> CalibrationPair? {
         guard let rawMeters else {
             fail("Önce iki nokta seç.")
-            return
+            return nil
         }
-        guard samples.count < Self.maxSamples else { return }
-        samples.append(rawMeters)
+        guard let real = parseDecimal(realText), real > 0 else {
+            fail("Geçerli bir sayı gir (ör. 100 veya 100,5).")
+            return nil
+        }
+        guard rawMeters > 0 else {
+            fail("İki nokta aynı, farklı noktalar seç")
+            return nil
+        }
+        return CalibrationPair(measuredMeters: rawMeters, realMillimeters: real)
+    }
+
+    private func addPair() {
+        realFieldFocused = false
+        guard pairs.count < Self.maxPairs, let pair = currentPair() else { return }
+        pairs.append(pair)
         errorMessage = nil
-        infoMessage = "Ölçüm eklendi (\(samples.count)/\(Self.maxSamples)). Yeni ölçüm için iki nokta seç."
+        infoMessage = "Ölçüm eklendi (\(pairs.count)/\(Self.maxPairs)). Yenisi için iki nokta seç ve gerçek uzunluğu gir."
         picks = []
+        realText = ""
     }
 
     // MARK: - Kalibrasyon
 
     private func calibrate() {
         realFieldFocused = false
-        let measured: Double
-        if useAverage {
-            guard let value = average(samples) else {
+        var used: [CalibrationPair]
+        if useMulti {
+            used = pairs
+            // Seçili ama eklenmemiş bir ölçüm varsa onu da kat.
+            if rawMeters != nil, !realText.isEmpty, used.count < Self.maxPairs {
+                guard let pair = currentPair() else { return }
+                used.append(pair)
+            }
+            guard !used.isEmpty else {
                 fail("Önce en az bir ölçüm ekle.")
                 return
             }
-            measured = value
         } else {
-            guard let rawMeters else {
-                fail("Önce iki nokta seç.")
-                return
-            }
-            measured = rawMeters
-        }
-        guard let real = parseDecimal(realText) else {
-            fail("Geçerli bir sayı gir (ör. 100 veya 100,5).")
-            return
+            guard let pair = currentPair() else { return }
+            used = [pair]
         }
 
         let factor: Double
         do {
-            factor = try scaleFactor(measuredMeters: measured, realMillimeters: real)
+            factor = try fitScaleFactor(used)
         } catch CalibrationError.nonPositiveMeasured {
             fail("İki nokta aynı, farklı noktalar seç")
             return
@@ -274,10 +304,19 @@ struct MeasureView: View {
             return
         }
         meta = updated
-        samples = []
+        pairs = []
+        picks = []
+        realText = ""
         errorMessage = nil
-        infoMessage = "Kalibre edildi."
-        AppLog.shared.add("Kalibre edildi: \(meta.name), katsayı \(factor)")
+        if used.count > 1 {
+            let residuals = used.map { residualMillimeters($0, scaleFactor: factor) }
+            let text = residuals.map { (($0 >= 0) ? "+" : "") + formatMillimeters($0) }.joined(separator: " / ")
+            infoMessage = "Kalibre edildi (\(used.count) ölçüm). Kalan hata: \(text) mm"
+            AppLog.shared.add("Kalibrasyon kalan hataları (mm): \(text)")
+        } else {
+            infoMessage = "Kalibre edildi."
+        }
+        AppLog.shared.add("Kalibre edildi: \(meta.name), katsayı \(factor), \(used.count) ölçüm")
     }
 
     // MARK: - Yeniden çekim

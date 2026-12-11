@@ -5,10 +5,13 @@ import ScanCore
 enum ExportFormat: String, CaseIterable, Identifiable {
     case stl = "STL"
     case obj = "OBJ"
+    case threeMF = "3MF"
     case usdz = "USDZ"
 
     var id: String { rawValue }
     var fileExtension: String { rawValue.lowercased() }
+    /// Birim dosya adında görünsün: Fusion'da "hangi birimle içe aktarayım" sorusu kalmaz.
+    var nameSuffix: String { self == .usdz ? "" : "_mm" }
 }
 
 enum ExportError: Error, LocalizedError {
@@ -31,10 +34,13 @@ private struct ExportedFile: Identifiable {
     let url: URL
 }
 
-/// STL / OBJ (milimetre, kalibrasyon köşelere işlenmiş) veya ham USDZ (metre) dışa aktarma.
+/// STL / OBJ / 3MF (milimetre, kalibrasyon köşelere işlenmiş, Z-yukarı, taban Z = 0)
+/// veya ham USDZ (metre, renkli) dışa aktarma.
 struct ExportView: View {
     let store: ScanStore
     let meta: ScanMeta
+    /// Ölçüm ekranında hesaplanan açık kenar sayısı (yalnızca nesne modu; bilinmiyorsa nil).
+    var openEdges: Int? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var format: ExportFormat = .stl
@@ -56,6 +62,11 @@ struct ExportView: View {
                         .foregroundStyle(.secondary)
                     if meta.scaleFactor == 1 {
                         Text("Uyarı: Bu tarama kalibre edilmemiş. Ölçüler birkaç mm sapabilir.")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                    if let openEdges, openEdges > 0 {
+                        Text("Uyarı: Model kapalı değil (\(openEdges) açık kenar). Alt ya da bazı yüzler yakalanmamış; o bölgelerin ölçüsü eksik.")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
@@ -91,10 +102,10 @@ struct ExportView: View {
 
     private var note: String {
         switch format {
-        case .stl, .obj:
-            "Milimetre cinsinden; kalibrasyon katsayısı (\(meta.scaleFactor.formatted(.number.precision(.fractionLength(4)).locale(Locale(identifier: "tr_TR"))))) köşelere işlenir."
+        case .stl, .obj, .threeMF:
+            "Milimetre cinsinden; kalibrasyon katsayısı (\(meta.scaleFactor.formatted(.number.precision(.fractionLength(4)).locale(Locale(identifier: "tr_TR"))))) köşelere işlenir. Z yukarı, taban Z = 0, ortası orijinde. Fusion'da birim olarak mm seç."
         case .usdz:
-            "USDZ kalibre edilmemiş, metre biriminde."
+            "USDZ renkli (dokulu) ama kalibre edilmemiş, metre biriminde ve Y yukarı."
         }
     }
 
@@ -129,7 +140,7 @@ struct ExportView: View {
         }
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent("export-\(meta.id.uuidString)", isDirectory: true)
-        let target = folder.appendingPathComponent(exportFileName(name: meta.name, ext: format.fileExtension))
+        let target = folder.appendingPathComponent(exportFileName(name: meta.name, ext: format.fileExtension, suffix: format.nameSuffix))
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             if fm.fileExists(atPath: target.path) {
@@ -139,12 +150,15 @@ struct ExportView: View {
             case .usdz:
                 try fm.copyItem(at: source, to: target)
             case .stl:
-                let mesh = try exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor)
-                let data = STLWriter.binary(mesh, header: "Tarayici mm scale=\(meta.scaleFactor)")
+                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor))
+                let data = STLWriter.binary(mesh, header: "Tarayici mm Z-up scale=\(meta.scaleFactor)")
                 try data.write(to: target, options: .atomic)
             case .obj:
-                let mesh = try exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor)
+                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor))
                 try OBJWriter.text(mesh).write(to: target, atomically: true, encoding: .utf8)
+            case .threeMF:
+                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor))
+                try ThreeMFWriter.data(mesh).write(to: target, options: .atomic)
             }
         } catch let error as MeshExtractionError {
             throw error

@@ -68,17 +68,17 @@ struct CaptureView: View {
     private var instruction: String? {
         switch (meta.mode, state) {
         case (.object, .ready) where passCount == 1:
-            return "1. Nesneyi düz bir yüzeye koy; kımıldamasın.\n2. Ortadaki noktayı nesnenin üstüne getir.\n3. \"Nesneyi algıla\"ya bas."
+            return "1. Nesneyi 3–5 cm yüksek, nesneden küçük bir altlığa koy (kapak, bardak); kımıldamasın.\n2. Işık bol ve yumuşak olsun; parlak ya da simsiyah yüzeye birkaç parça maskeleme bandı yapıştır.\n3. Ortadaki noktayı nesnenin üstüne getir, \"Nesneyi algıla\"ya bas."
         case (.object, .ready):
             return "Nesneyi başka bir duruşta koy: ters ya da yan yatırılmış. Kımıldamasın.\nNoktayı nesnenin üstüne getir, \"Nesneyi algıla\"ya bas."
         case (.object, .detecting):
-            return "Kutu nesneyi tam sarsın; gerekirse kenarlarından sürükle. Sonra \"Başla\"ya bas."
+            return "Kutu nesneyi tam sarsın, altlığı dışarıda bıraksın; gerekirse kenarlarından sürükle. Sonra \"Başla\"ya bas."
         case (.object, .capturing):
-            return "Nesnenin etrafında yavaşça dolaş: alçaktan, ortadan, üstten.\nHalka dolunca: alt ya da yanlar görünmediyse \"Çevir ve devam et\", yoksa \"Bitir\".\nÇekim sırasında uygulamadan çıkma."
+            return "Nesnenin etrafında yavaşça, 30–50 cm uzaktan dolaş: önce alçaktan, sonra ortadan, sonra üstten.\nHalka dolunca: alt ya da yanlar görünmediyse \"Çevir ve devam et\", yoksa \"Bitir\".\nÇekim sırasında uygulamadan çıkma."
         case (.area, .ready):
-            return "Telefonu taranacak bölgeye doğrult ve \"Başla\"ya bas. Sınır kutusu yok."
+            return "Telefonu taranacak bölgeye doğrult ve \"Başla\"ya bas. Sınır kutusu yok.\nCep ya da konsol içi koyu ve düzse içine birkaç parça maskeleme bandı yapıştır."
         case (.area, .capturing):
-            return "Yavaşça tara; her yüzeyi birkaç açıdan gör. Bitince \"Bitir\".\nÇekim sırasında uygulamadan çıkma."
+            return "Yavaşça tara; her duvarı ve köşeyi birkaç açıdan, mümkünse dik bakarak gör. Bitince \"Bitir\".\nÇekim sırasında uygulamadan çıkma."
         default:
             return nil
         }
