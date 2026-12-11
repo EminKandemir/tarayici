@@ -12,6 +12,7 @@ struct CaptureView: View {
     @State private var state: ObjectCaptureSession.CaptureState = .initializing
     @State private var errorMessage: String?
     @State private var hint: String?
+    @State private var passCount = 1
 
     init(store: ScanStore, meta: ScanMeta, onFinished: @escaping () -> Void) {
         self.store = store
@@ -85,11 +86,24 @@ struct CaptureView: View {
                 }
                 .buttonStyle(.borderedProminent)
             case .capturing:
-                Button("Bitir") {
-                    session.finish()
-                    AppLog.shared.add("Çekim bitiriliyor")
+                HStack(spacing: 12) {
+                    if meta.mode == .object {
+                        // Alt yüzey için: nesne ters çevrilir, yeni turda kutu yeniden algılanır.
+                        // Oturum `.ready` durumuna döner; "Nesneyi algıla" tekrar görünür.
+                        Button("Çevir ve devam et") {
+                            session.beginNewScanPassAfterFlip()
+                            passCount += 1
+                            hint = "Nesneyi ters çevir, ortadaki noktayı üstüne getir ve algıla."
+                            AppLog.shared.add("Çevirme sonrası yeni tur: \(passCount)")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Button("Bitir") {
+                        session.finish()
+                        AppLog.shared.add("Çekim bitiriliyor (\(passCount) tur)")
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             case .finishing:
                 ProgressView("Kaydediliyor…")
             default:
