@@ -11,6 +11,7 @@ struct CaptureView: View {
     @State private var session: ObjectCaptureSession?
     @State private var state: ObjectCaptureSession.CaptureState = .initializing
     @State private var errorMessage: String?
+    @State private var hint: String?
 
     init(store: ScanStore, meta: ScanMeta, onFinished: @escaping () -> Void) {
         self.store = store
@@ -58,7 +59,26 @@ struct CaptureView: View {
     private var controls: some View {
         if let session {
             switch state {
-            case .ready where meta.mode == .area, .detecting:
+            case .ready where meta.mode == .object:
+                // Nesne modu: kullanıcı nesneyi ortadaki noktaya getirince algılamayı başlatır.
+                // `startDetecting()` nokta bir nesnenin üstünde değilken false döner.
+                if let hint {
+                    Text(hint)
+                        .font(.footnote)
+                        .padding(8)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
+                Button("Nesneyi algıla") {
+                    if session.startDetecting() {
+                        hint = nil
+                        AppLog.shared.add("Nesne algılama başladı")
+                    } else {
+                        hint = "Nesne bulunamadı. Ortadaki noktayı nesnenin üstüne getirip tekrar dene."
+                        AppLog.shared.add("Nesne algılama başlatılamadı")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            case .ready, .detecting:
                 Button("Başla") {
                     session.startCapturing()
                     AppLog.shared.add("Çekim başlatıldı")
@@ -113,12 +133,8 @@ struct CaptureView: View {
             state = newState
             AppLog.shared.add("Çekim durumu: \(newState)")
             switch newState {
-            case .ready:
-                // Nesne modu: önce sınır kutusu algılanır, "Başla" algılamadan sonra çıkar.
-                // Alan modu: algılama yok, "Başla" doğrudan çekimi başlatır.
-                if meta.mode == .object, !newSession.startDetecting() {
-                    AppLog.shared.add("Nesne algılama başlatılamadı")
-                }
+            // `.ready`: nesne modunda "Nesneyi algıla" algılamayı başlatır, sınır kutusu
+            // çıkınca "Başla" görünür. Alan modunda algılama yok, "Başla" doğrudan çeker.
             case .completed:
                 AppLog.shared.add("Çekim tamamlandı")
                 return true
