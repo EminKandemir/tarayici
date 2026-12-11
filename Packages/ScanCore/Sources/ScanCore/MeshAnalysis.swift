@@ -11,7 +11,7 @@ public func cadOriented(_ mesh: Mesh) -> Mesh {
         upper = SIMD3(max(upper.x, p.x), max(upper.y, p.y), max(upper.z, p.z))
     }
     let shift = SIMD3<Float>((lower.x + upper.x) / 2, (lower.y + upper.y) / 2, lower.z)
-    return Mesh(positions: rotated.map { $0 - shift }, triangles: mesh.triangles)
+    return Mesh(positions: rotated.map { $0 - shift }, triangles: mesh.triangles, texCoords: mesh.texCoords)
 }
 
 /// Yalnızca bir üçgene ait kenar sayısı (açık kenar). 0 = kapalı yüzey.

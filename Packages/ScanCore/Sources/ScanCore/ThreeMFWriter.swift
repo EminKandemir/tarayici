@@ -48,6 +48,7 @@ public enum ThreeMFWriter {
 }
 
 /// En basit ZIP: her dosya "stored" (sıkıştırmasız), CRC-32 ile; tarih 1980-01-01.
+/// Dosya adları UTF-8 (bayrak bit 11): Windows Türkçe karakterleri doğru gösterir.
 struct ZipStoreWriter {
     private var body = Data()
     private var central = Data()
@@ -60,7 +61,7 @@ struct ZipStoreWriter {
         // Yerel dosya başlığı
         append32(0x0403_4b50, to: &body)
         append16(20, to: &body)          // gereken sürüm
-        append16(0, to: &body)           // bayraklar
+        append16(0x0800, to: &body)      // bayraklar: UTF-8 ad
         append16(0, to: &body)           // yöntem: stored
         append16(0, to: &body)           // saat
         append16(0x21, to: &body)        // tarih: 1980-01-01
@@ -75,9 +76,9 @@ struct ZipStoreWriter {
         append32(0x0201_4b50, to: &central)
         append16(20, to: &central)       // oluşturan sürüm
         append16(20, to: &central)
-        append16(0, to: &central)
-        append16(0, to: &central)
-        append16(0, to: &central)
+        append16(0x0800, to: &central)   // bayraklar: UTF-8 ad
+        append16(0, to: &central)        // yöntem: stored
+        append16(0, to: &central)        // saat
         append16(0x21, to: &central)
         append32(crc, to: &central)
         append32(UInt32(data.count), to: &central)

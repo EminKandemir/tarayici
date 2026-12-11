@@ -1,5 +1,6 @@
 import Foundation
 import ModelIO
+import UIKit
 import simd
 import ScanCore
 
@@ -98,6 +99,23 @@ private func worldMesh(_ mdlMesh: MDLMesh) -> Mesh? {
         }
     }
 
+    // Doku koordinatları (varsa). Konumla aynı köşe indeksini paylaşır.
+    var texCoords: [SIMD2<Float>] = []
+    if let uv = mdlMesh.vertexAttributeData(forAttributeNamed: MDLVertexAttributeTextureCoordinate, as: .float2) {
+        texCoords.reserveCapacity(vertexCount)
+        withExtendedLifetime(uv) { () -> Void in
+            let base = UnsafeRawPointer(uv.dataStart)
+            let stride = uv.stride
+            for i in 0..<vertexCount {
+                let offset = i * stride
+                texCoords.append(SIMD2<Float>(
+                    base.loadUnaligned(fromByteOffset: offset, as: Float.self),
+                    base.loadUnaligned(fromByteOffset: offset + 4, as: Float.self)
+                ))
+            }
+        }
+    }
+
     var triangles: [SIMD3<UInt32>] = []
     var dropped = 0
     let submeshes: [MDLSubmesh] = (mdlMesh.submeshes ?? NSMutableArray()).compactMap { $0 as? MDLSubmesh }
@@ -125,7 +143,55 @@ private func worldMesh(_ mdlMesh: MDLMesh) -> Mesh? {
         AppLog.shared.add("Üçgensiz mesh atlandı: \(mdlMesh.name)")
         return nil
     }
-    return Mesh(positions: positions, triangles: triangles)
+    return Mesh(positions: positions, triangles: triangles, texCoords: texCoords)
+}
+
+/// Varlıktaki ilk taban rengi (baseColor) dokusunu PNG olarak döndürür; yoksa nil.
+/// Object Capture modelinde tek malzeme ve tek renk dokusu vardır.
+func baseColorTexturePNG(from asset: MDLAsset) -> Data? {
+    asset.loadTextures()
+    var result: Data?
+    func visit(_ object: MDLObject) {
+        guard result == nil else { return }
+        if let mesh = object as? MDLMesh {
+            let submeshes: [MDLSubmesh] = (mesh.submeshes ?? NSMutableArray()).compactMap { $0 as? MDLSubmesh }
+            for submesh in submeshes {
+                guard let property = submesh.material?.property(with: .baseColor) else { continue }
+                if let png = pngData(of: property) {
+                    result = png
+                    return
+                }
+            }
+        }
+        for child in object.children.objects {
+            visit(child)
+        }
+    }
+    for i in 0..<asset.count {
+        visit(asset.object(at: i))
+    }
+    if result == nil {
+        AppLog.shared.add("Renk dokusu bulunamadı")
+    }
+    return result
+}
+
+private func pngData(of property: MDLMaterialProperty) -> Data? {
+    switch property.type {
+    case .texture:
+        guard let texture = property.textureSamplerValue?.texture,
+              let image = texture.imageFromTexture()?.takeUnretainedValue()
+        else { return nil }
+        return UIImage(cgImage: image).pngData()
+    case .URL:
+        guard let url = property.urlValue,
+              let data = try? Data(contentsOf: url),
+              let image = UIImage(data: data)
+        else { return nil }
+        return image.pngData()
+    default:
+        return nil
+    }
 }
 
 /// Submesh indekslerini UInt32 olarak okur; desteklenmeyen biçimde nil döner.

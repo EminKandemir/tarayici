@@ -6,22 +6,37 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     case stl = "STL"
     case obj = "OBJ"
     case threeMF = "3MF"
+    case colored = "Renkli"
     case usdz = "USDZ"
 
     var id: String { rawValue }
-    var fileExtension: String { rawValue.lowercased() }
+    var fileExtension: String {
+        switch self {
+        case .colored: "zip"
+        default: rawValue.lowercased()
+        }
+    }
     /// Birim dosya adında görünsün: Fusion'da "hangi birimle içe aktarayım" sorusu kalmaz.
-    var nameSuffix: String { self == .usdz ? "" : "_mm" }
+    var nameSuffix: String {
+        switch self {
+        case .usdz: ""
+        case .colored: "_mm_renkli"
+        default: "_mm"
+        }
+    }
 }
 
 enum ExportError: Error, LocalizedError {
     case missingModel
+    case noTexture
     case writeFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .missingModel:
             "Model dosyası bulunamadı."
+        case .noTexture:
+            "Modelde renk dokusu bulunamadı. Rengi görmek için USDZ olarak dışa aktar."
         case .writeFailed(let reason):
             "Dosya yazılamadı: \(reason)"
         }
@@ -104,6 +119,8 @@ struct ExportView: View {
         switch format {
         case .stl, .obj, .threeMF:
             "Milimetre cinsinden; kalibrasyon katsayısı (\(meta.scaleFactor.formatted(.number.precision(.fractionLength(4)).locale(Locale(identifier: "tr_TR"))))) köşelere işlenir. Z yukarı, taban Z = 0, ortası orijinde. Fusion'da birim olarak mm seç."
+        case .colored:
+            "ZIP içinde OBJ + MTL + PNG doku; mm, kalibre, Z yukarı. Üç dosyayı aynı klasöre çıkar. Blender ve Windows 3D Görüntüleyici'de renkli açılır; Fusion rengi göstermez."
         case .usdz:
             "USDZ renkli (dokulu) ama kalibre edilmemiş, metre biriminde ve Y yukarı."
         }
@@ -159,9 +176,19 @@ struct ExportView: View {
             case .threeMF:
                 let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor))
                 try ThreeMFWriter.data(mesh).write(to: target, options: .atomic)
+            case .colored:
+                let asset = try loadAsset(from: source)
+                let mesh = try cadOriented(exportMesh(extractMesh(from: asset), scaleFactor: meta.scaleFactor))
+                guard mesh.hasTexCoords, let png = baseColorTexturePNG(from: asset) else {
+                    throw ExportError.noTexture
+                }
+                let baseName = String(exportFileName(name: meta.name, ext: "obj", suffix: "_mm").dropLast(4))
+                try ColoredOBJ.package(mesh, baseName: baseName, png: png).write(to: target, options: .atomic)
             }
         } catch let error as MeshExtractionError {
             throw error
+        } catch ExportError.noTexture {
+            throw ExportError.noTexture
         } catch {
             throw ExportError.writeFailed(error.localizedDescription)
         }
