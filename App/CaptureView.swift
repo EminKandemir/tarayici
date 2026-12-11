@@ -29,11 +29,19 @@ struct CaptureView: View {
                 ProgressView("Hazırlanıyor…")
             }
             VStack(spacing: 12) {
-                if meta.mode == .area {
-                    Text("Alan modu: sınır kutusu olmadan, çevreyi yavaşça tarayın.")
-                        .font(.footnote)
-                        .padding(8)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                if let instruction {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if meta.mode == .object {
+                            Text(verbatim: "Tur \(passCount)")
+                                .font(.caption.bold())
+                        }
+                        Text(instruction)
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
                 Spacer()
                 if let errorMessage {
@@ -53,6 +61,26 @@ struct CaptureView: View {
         .onDisappear {
             IdleTimer.release()
             cancelIfUnfinished()
+        }
+    }
+
+    /// Ekranın üstündeki adım yönergesi: durum, mod ve tura göre değişir.
+    private var instruction: String? {
+        switch (meta.mode, state) {
+        case (.object, .ready) where passCount == 1:
+            return "1. Nesneyi düz bir yüzeye koy; kımıldamasın.\n2. Ortadaki noktayı nesnenin üstüne getir.\n3. \"Nesneyi algıla\"ya bas."
+        case (.object, .ready):
+            return "Nesneyi başka bir duruşta koy: ters ya da yan yatırılmış. Kımıldamasın.\nNoktayı nesnenin üstüne getir, \"Nesneyi algıla\"ya bas."
+        case (.object, .detecting):
+            return "Kutu nesneyi tam sarsın; gerekirse kenarlarından sürükle. Sonra \"Başla\"ya bas."
+        case (.object, .capturing):
+            return "Nesnenin etrafında yavaşça dolaş: alçaktan, ortadan, üstten.\nHalka dolunca: alt ya da yanlar görünmediyse \"Çevir ve devam et\", yoksa \"Bitir\".\nÇekim sırasında uygulamadan çıkma."
+        case (.area, .ready):
+            return "Telefonu taranacak bölgeye doğrult ve \"Başla\"ya bas. Sınır kutusu yok."
+        case (.area, .capturing):
+            return "Yavaşça tara; her yüzeyi birkaç açıdan gör. Bitince \"Bitir\".\nÇekim sırasında uygulamadan çıkma."
+        default:
+            return nil
         }
     }
 
@@ -93,7 +121,7 @@ struct CaptureView: View {
                         Button("Çevir ve devam et") {
                             session.beginNewScanPassAfterFlip()
                             passCount += 1
-                            hint = "Nesneyi ters çevir, ortadaki noktayı üstüne getir ve algıla."
+                            hint = nil
                             AppLog.shared.add("Çevirme sonrası yeni tur: \(passCount)")
                         }
                         .buttonStyle(.bordered)
