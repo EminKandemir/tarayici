@@ -16,6 +16,7 @@ struct ScanListView: View {
     @State private var scans: [ScanMeta] = []
     @State private var path: [ScanRoute] = []
     @State private var showNewScan = false
+    @State private var showMarkerSheet = false
     @State private var errorMessage: String?
     @State private var pendingDelete: ScanMeta?
 
@@ -59,8 +60,14 @@ struct ScanListView: View {
                         .disabled(!ObjectCaptureSession.isSupported)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button("İşaretçi") { showMarkerSheet = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Log") { path.append(.log) }
                 }
+            }
+            .sheet(isPresented: $showMarkerSheet) {
+                MarkerSheetView()
             }
             .navigationDestination(for: ScanRoute.self) { route in
                 destination(for: route)

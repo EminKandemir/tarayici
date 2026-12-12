@@ -28,3 +28,19 @@ final class ThreeMFWriterTests: XCTestCase {
         }
     }
 }
+
+final class ZipFileWriterTests: XCTestCase {
+    func testFileWriterMatchesInMemoryWriter() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("zip-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try ZipFileWriter(url: url)
+        try writer.add(path: "a.txt", data: Data("merhaba".utf8))
+        try writer.add(path: "IMG_0001.jpg", data: Data([0xFF, 0xD8, 0xFF]))
+        try writer.finish()
+
+        var memory = ZipStoreWriter()
+        memory.add(path: "a.txt", data: Data("merhaba".utf8))
+        memory.add(path: "IMG_0001.jpg", data: Data([0xFF, 0xD8, 0xFF]))
+        XCTAssertEqual(try Data(contentsOf: url), memory.finish())
+    }
+}

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import ImageIO
+import UniformTypeIdentifiers
 import ScanCore
 
 enum ExportFormat: String, CaseIterable, Identifiable {
@@ -29,12 +31,15 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 enum ExportError: Error, LocalizedError {
     case missingModel
     case noTexture
+    case noPhotos
     case writeFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .missingModel:
             "Model dosyası bulunamadı."
+        case .noPhotos:
+            "Bu taramanın fotoğrafları yok (yeniden çekimde silinmiş olabilir)."
         case .noTexture:
             "Modelde renk dokusu bulunamadı. Rengi görmek için USDZ olarak dışa aktar."
         case .writeFailed(let reason):
@@ -101,6 +106,13 @@ struct ExportView: View {
                             .foregroundStyle(.red)
                     }
                 }
+                Section("Bilgisayar için (RealityScan)") {
+                    Button("Fotoğrafları dışa aktar (ZIP)") { startPhotoExport() }
+                        .disabled(isWorking)
+                    Text("Çekim fotoğrafları JPEG olarak; işaretçi kâğıdı mesafeleri ve RealityScan yönergesi (BENIOKU.txt) pakete eklenir.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .navigationTitle("Dışa aktar")
             .navigationBarTitleDisplayMode(.inline)
@@ -127,16 +139,28 @@ struct ExportView: View {
     }
 
     private func startExport() {
-        guard !isWorking else { return }
-        isWorking = true
-        errorMessage = nil
         let store = store
         let meta = meta
         let format = format
+        run { try Self.writeExport(store: store, meta: meta, format: format) }
+    }
+
+    private func startPhotoExport() {
+        let store = store
+        let meta = meta
+        let distances = MarkerDistances.load()
+        run { try Self.writePhotoPackage(store: store, meta: meta, distances: distances) }
+    }
+
+    /// Ağır yazma işini ana thread dışında çalıştırır, bitince paylaşım sayfasını açar.
+    private func run(_ job: @escaping @Sendable () throws -> URL) {
+        guard !isWorking else { return }
+        isWorking = true
+        errorMessage = nil
         Task {
             do {
                 let url = try await Task.detached(priority: .userInitiated) {
-                    try Self.writeExport(store: store, meta: meta, format: format)
+                    try job()
                 }.value
                 AppLog.shared.add("Dışa aktarıldı: \(url.lastPathComponent)")
                 exported = ExportedFile(url: url)
@@ -196,8 +220,84 @@ struct ExportView: View {
     }
 }
 
+extension ExportView {
+    /// Çekim fotoğrafları JPEG (EXIF korunur) + ölçek mesafeleri CSV + yönerge, diske akan ZIP.
+    nonisolated static func writePhotoPackage(
+        store: ScanStore, meta: ScanMeta, distances: [MarkerSheet.Pair: Double]
+    ) throws -> URL {
+        let fm = FileManager.default
+        let images = store.imagesFolder(for: meta.id)
+        let names = ((try? fm.contentsOfDirectory(atPath: images.path)) ?? [])
+            .filter { ["heic", "jpg", "jpeg", "png"].contains(($0 as NSString).pathExtension.lowercased()) }
+            .sorted()
+        guard !names.isEmpty else { throw ExportError.noPhotos }
+
+        let folder = fm.temporaryDirectory.appendingPathComponent("export-\(meta.id.uuidString)", isDirectory: true)
+        let target = folder.appendingPathComponent(exportFileName(name: meta.name, ext: "zip", suffix: "_fotograflar"))
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: target.path) {
+                try fm.removeItem(at: target)
+            }
+            let zip = try ZipFileWriter(url: target)
+            for (index, name) in names.enumerated() {
+                try autoreleasepool {
+                    let data = try jpegData(from: images.appendingPathComponent(name))
+                    try zip.add(path: String(format: "IMG_%04d.jpg", index + 1), data: data)
+                }
+            }
+            try zip.add(path: "olcek_mesafeleri.csv", data: Data(MarkerSheet.distancesCSV(distances).utf8))
+            try zip.add(path: "BENIOKU.txt", data: Data(photoPackageReadme.utf8))
+            try zip.finish()
+        } catch let error as ExportError {
+            throw error
+        } catch {
+            throw ExportError.writeFailed(error.localizedDescription)
+        }
+        AppLog.shared.add("Fotoğraf paketi: \(names.count) fotoğraf, \(distances.count) ölçek mesafesi")
+        return target
+    }
+
+    /// HEIC/JPEG -> JPEG (%95); `AddImageFromSource` EXIF'i (odak uzaklığı vb.) korur.
+    private nonisolated static func jpegData(from url: URL) throws -> Data {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            throw ExportError.writeFailed("Fotoğraf okunamadı: \(url.lastPathComponent)")
+        }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw ExportError.writeFailed("JPEG oluşturulamadı")
+        }
+        CGImageDestinationAddImageFromSource(
+            destination, source, 0,
+            [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary
+        )
+        guard CGImageDestinationFinalize(destination) else {
+            throw ExportError.writeFailed("JPEG yazılamadı: \(url.lastPathComponent)")
+        }
+        return output as Data
+    }
+
+    private nonisolated static let photoPackageReadme = """
+    Tarayıcı fotoğraf paketi — RealityScan için
+    (Menü adları RealityScan sürümüne göre biraz farklı olabilir.)
+
+    1. Bu ZIP'i bir klasöre çıkar. RealityScan'de Inputs ile tüm IMG_*.jpg dosyalarını ekle.
+    2. Align Images ile hizala.
+    3. İşaretçi kâğıdı kullandıysan: her hedefin merkezine (iki siyah çeyreğin kesiştiği nokta)
+       en az 2 fotoğrafta kontrol noktası koy. Noktaları hedef numarasıyla adlandır (1–6).
+    4. olcek_mesafeleri.csv'deki her satır için ilgili iki kontrol noktası arasına mesafe kısıtı
+       (distance constraint) ekle. Değeri METRE olarak gir: mesafe_m sütunu.
+       Bir çifti kısıt yapma, kontrol için ayır: modelde ölçüp CSV'deki değerle karşılaştır.
+    5. Kısıtlardan sonra Align Images'i yeniden çalıştır; ölçek ancak böyle uygulanır.
+    6. Model oluştur (Normal Detail), sonra mesh'i OBJ/STL olarak dışa aktar.
+       Dışa aktarma birimini kontrol et; Fusion'da milimetre ile içe aktar.
+
+    Not: Masaüstü modelin kendi ölçeği yoktur. Kısıt girilmezse boyutlar keyfidir.
+    """
+}
+
 /// `UIActivityViewController` sarmalayıcısı (geçici dosya için `ShareLink`'ten daha güvenilir).
-private struct ActivityView: UIViewControllerRepresentable {
+struct ActivityView: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

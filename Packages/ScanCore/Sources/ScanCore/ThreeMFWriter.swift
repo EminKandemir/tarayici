@@ -58,55 +58,113 @@ struct ZipStoreWriter {
         let name = Data(path.utf8)
         let crc = crc32(data)
         let offset = UInt32(body.count)
-        // Yerel dosya başlığı
-        append32(0x0403_4b50, to: &body)
-        append16(20, to: &body)          // gereken sürüm
-        append16(0x0800, to: &body)      // bayraklar: UTF-8 ad
-        append16(0, to: &body)           // yöntem: stored
-        append16(0, to: &body)           // saat
-        append16(0x21, to: &body)        // tarih: 1980-01-01
-        append32(crc, to: &body)
-        append32(UInt32(data.count), to: &body)
-        append32(UInt32(data.count), to: &body)
-        append16(UInt16(name.count), to: &body)
-        append16(0, to: &body)           // ek alan
-        body.append(name)
+        body.append(zipLocalHeader(name: name, crc: crc, size: UInt32(data.count)))
         body.append(data)
-        // Merkezi dizin kaydı
-        append32(0x0201_4b50, to: &central)
-        append16(20, to: &central)       // oluşturan sürüm
-        append16(20, to: &central)
-        append16(0x0800, to: &central)   // bayraklar: UTF-8 ad
-        append16(0, to: &central)        // yöntem: stored
-        append16(0, to: &central)        // saat
-        append16(0x21, to: &central)
-        append32(crc, to: &central)
-        append32(UInt32(data.count), to: &central)
-        append32(UInt32(data.count), to: &central)
-        append16(UInt16(name.count), to: &central)
-        append16(0, to: &central)        // ek alan
-        append16(0, to: &central)        // yorum
-        append16(0, to: &central)        // disk
-        append16(0, to: &central)        // iç öznitelik
-        append32(0, to: &central)        // dış öznitelik
-        append32(offset, to: &central)
-        central.append(name)
+        central.append(zipCentralEntry(name: name, crc: crc, size: UInt32(data.count), offset: offset))
         count += 1
     }
 
     func finish() -> Data {
         var out = body
         out.append(central)
-        append32(0x0605_4b50, to: &out)
-        append16(0, to: &out)
-        append16(0, to: &out)
-        append16(count, to: &out)
-        append16(count, to: &out)
-        append32(UInt32(central.count), to: &out)
-        append32(UInt32(body.count), to: &out)
-        append16(0, to: &out)
+        out.append(zipEndRecord(count: count, centralSize: UInt32(central.count), centralOffset: UInt32(body.count)))
         return out
     }
+}
+
+public enum ZipError: Error, Equatable {
+    case tooLarge
+    case tooManyFiles
+}
+
+/// Diske akan ZIP (stored). Büyük fotoğraf paketleri belleğe sığmadığı için her dosya
+/// doğrudan yazılır; yalnızca merkezi dizin bellekte tutulur. 4 GB üstü desteklenmez.
+public final class ZipFileWriter {
+    private let handle: FileHandle
+    private var offset: UInt64 = 0
+    private var central = Data()
+    private var count: UInt16 = 0
+
+    public init(url: URL) throws {
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 0)
+    }
+
+    public func add(path: String, data: Data) throws {
+        guard count < UInt16.max else { throw ZipError.tooManyFiles }
+        let name = Data(path.utf8)
+        let crc = crc32(data)
+        let header = zipLocalHeader(name: name, crc: crc, size: UInt32(clamping: data.count))
+        guard data.count < Int(UInt32.max),
+              offset + UInt64(header.count) + UInt64(data.count) < UInt64(UInt32.max)
+        else { throw ZipError.tooLarge }
+        central.append(zipCentralEntry(name: name, crc: crc, size: UInt32(data.count), offset: UInt32(offset)))
+        try handle.write(contentsOf: header)
+        try handle.write(contentsOf: data)
+        offset += UInt64(header.count) + UInt64(data.count)
+        count += 1
+    }
+
+    public func finish() throws {
+        guard offset + UInt64(central.count) < UInt64(UInt32.max) else { throw ZipError.tooLarge }
+        try handle.write(contentsOf: central)
+        try handle.write(contentsOf: zipEndRecord(count: count, centralSize: UInt32(central.count), centralOffset: UInt32(offset)))
+        try handle.close()
+    }
+}
+
+private func zipLocalHeader(name: Data, crc: UInt32, size: UInt32) -> Data {
+    var d = Data()
+    append32(0x0403_4b50, to: &d)
+    append16(20, to: &d)          // gereken sürüm
+    append16(0x0800, to: &d)      // bayraklar: UTF-8 ad
+    append16(0, to: &d)           // yöntem: stored
+    append16(0, to: &d)           // saat
+    append16(0x21, to: &d)        // tarih: 1980-01-01
+    append32(crc, to: &d)
+    append32(size, to: &d)        // sıkıştırılmış boyut
+    append32(size, to: &d)        // gerçek boyut
+    append16(UInt16(name.count), to: &d)
+    append16(0, to: &d)           // ek alan
+    d.append(name)
+    return d
+}
+
+private func zipCentralEntry(name: Data, crc: UInt32, size: UInt32, offset: UInt32) -> Data {
+    var d = Data()
+    append32(0x0201_4b50, to: &d)
+    append16(20, to: &d)          // oluşturan sürüm
+    append16(20, to: &d)          // gereken sürüm
+    append16(0x0800, to: &d)      // bayraklar: UTF-8 ad
+    append16(0, to: &d)           // yöntem: stored
+    append16(0, to: &d)           // saat
+    append16(0x21, to: &d)        // tarih
+    append32(crc, to: &d)
+    append32(size, to: &d)
+    append32(size, to: &d)
+    append16(UInt16(name.count), to: &d)
+    append16(0, to: &d)           // ek alan
+    append16(0, to: &d)           // yorum
+    append16(0, to: &d)           // disk
+    append16(0, to: &d)           // iç öznitelik
+    append32(0, to: &d)           // dış öznitelik
+    append32(offset, to: &d)
+    d.append(name)
+    return d
+}
+
+private func zipEndRecord(count: UInt16, centralSize: UInt32, centralOffset: UInt32) -> Data {
+    var d = Data()
+    append32(0x0605_4b50, to: &d)
+    append16(0, to: &d)
+    append16(0, to: &d)
+    append16(count, to: &d)
+    append16(count, to: &d)
+    append32(centralSize, to: &d)
+    append32(centralOffset, to: &d)
+    append16(0, to: &d)
+    return d
 }
 
 private let crcTable: [UInt32] = (0..<256).map { n -> UInt32 in
