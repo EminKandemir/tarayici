@@ -1,0 +1,24 @@
+name: Tarayici
+options:
+  bundleIdPrefix: dev.local
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  ScanCore:
+    path: Packages/ScanCore
+targets:
+  Tarayici:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - App
+    dependencies:
+      - package: ScanCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.local.tarayici
+        INFOPLIST_FILE: App/Info.plist
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
