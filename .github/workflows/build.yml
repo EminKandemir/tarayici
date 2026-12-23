@@ -4,27 +4,30 @@ on:
   push:
   workflow_dispatch:
 
+# Kamera bölümü iOS 27 SDK'sı ister; bu yüzden Xcode 27 imajı ve sabit bir Xcode sürümü.
+env:
+  XCODE_APP: /Applications/Xcode_27.2.app
+
 jobs:
-  test:
-    runs-on: macos-latest
+  # Tek iş: macOS makinesi az, iki iş iki kez makine beklemek demekti.
+  build:
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - name: Select newest Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+      # Kamera bölümünün kaynağı (KadrajUI paketi). project.yml bu yolu bekler.
+      - name: Kamera bölümünü al
+        uses: actions/checkout@v4
+        with:
+          repository: EminKandemir/kadraj
+          path: vendor/kadraj
+      - name: Kamera bölümünün sürümü
+        run: git -C vendor/kadraj log --oneline -1
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE_APP"
       - name: Xcode version
         run: xcodebuild -version
       - name: Test ScanCore
         run: swift test --package-path Packages/ScanCore
-
-  build:
-    needs: test
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select newest Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-      - name: Xcode version
-        run: xcodebuild -version
       - name: RealityKit area-mode grep (informational)
         continue-on-error: true
         run: |

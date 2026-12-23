@@ -23,7 +23,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>3D tarama için kamera gerekiyor.</string>
+	<string>3D tarama ve fotoğraf çekmek için kamera gerekiyor.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Kamera bölümünde çekilen fotoğraflar Fotoğraflar'a kaydedilir.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>

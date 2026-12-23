@@ -2,10 +2,12 @@
 
 iPhone'un LiDAR sensörüyle araç parçalarını 3B tarayan, ölçüm alan, kalibre eden ve STL/OBJ olarak dışa aktaran iOS uygulaması.
 
+Uygulama açılışta bir menü gösterir ve iki bölüm barındırır: **3B Tarayıcı** (bu depo) ve **Kamera** (kadraj koçu, sahne tarama, dış çerçeveler). Kamera bölümünün kaynağı ayrı depodadır: https://github.com/EminKandemir/kadraj. İkisi tek uygulamadır, çünkü ücretsiz Apple ID ile telefonda aynı anda en fazla 3 yan yüklenmiş uygulama olabilir. Derleme sırasında CI kamera deposunu `vendor/kadraj` altına alır; `project.yml` oradaki `KadrajUI` paketini kullanır.
+
 ## Gereksinimler
 
 - LiDAR'lı iPhone (Pro modeller)
-- iOS 18 veya üstü
+- iOS 27 veya üstü (kamera bölümündeki sahne tarama yüzünden)
 - Windows PC, USB kablosu
 - Apple ID (ücretsiz hesap yeterli)
 

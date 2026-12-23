@@ -14,7 +14,7 @@ struct TarayiciApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ScanListView(store: store)
+            RootView(store: store)
                 .onAppear { AppLog.shared.add("Uygulama açıldı") }
         }
     }

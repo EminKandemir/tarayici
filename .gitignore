@@ -7,3 +7,5 @@ Payload/
 .swiftpm/
 .DS_Store
 xcuserdata/
+# Kamera bölümünün kaynağı (EminKandemir/kadraj); CI her derlemede buraya alır.
+vendor/

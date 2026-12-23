@@ -2,19 +2,25 @@ name: Tarayici
 options:
   bundleIdPrefix: dev.local
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "27.0"
 packages:
   ScanCore:
     path: Packages/ScanCore
+  # Kamera bölümü ayrı depodan gelir (EminKandemir/kadraj). Depoya eklenmez:
+  # CI onu vendor/kadraj altına alır (bkz. .github/workflows/build.yml).
+  KadrajUI:
+    path: vendor/kadraj/Packages/KadrajUI
 targets:
   Tarayici:
     type: application
     platform: iOS
-    deploymentTarget: "18.0"
+    # iOS 27: kamera bölümündeki sahne tarama, cihaz üstü modelin görüntü girişini kullanır.
+    deploymentTarget: "27.0"
     sources:
       - App
     dependencies:
       - package: ScanCore
+      - package: KadrajUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.local.tarayici

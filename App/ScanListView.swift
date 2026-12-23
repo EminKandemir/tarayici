@@ -20,8 +20,12 @@ struct ScanListView: View {
     @State private var errorMessage: String?
     @State private var pendingDelete: ScanMeta?
 
-    init(store: ScanStore) {
+    /// Verilirse araç çubuğunda ana menüye dönüş düğmesi çıkar.
+    private let onHome: (() -> Void)?
+
+    init(store: ScanStore, onHome: (() -> Void)? = nil) {
         self.store = store
+        self.onHome = onHome
     }
 
     var body: some View {
@@ -55,6 +59,16 @@ struct ScanListView: View {
             }
             .navigationTitle("Taramalar")
             .toolbar {
+                if let onHome {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            onHome()
+                        } label: {
+                            Image(systemName: "square.grid.2x2")
+                        }
+                        .accessibilityLabel("Ana menü")
+                    }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Yeni tarama") { showNewScan = true }
                         .disabled(!ObjectCaptureSession.isSupported)
