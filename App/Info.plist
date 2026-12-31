@@ -24,6 +24,13 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>3D tarama ve fotoğraf çekmek için kamera gerekiyor.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Fotoğrafları aynı ağdaki bilgisayarına gönderip hassas modeli orada hesaplatmak için.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Kamera bölümünde çekilen fotoğraflar Fotoğraflar'a kaydedilir.</string>
 	<key>UILaunchScreen</key>

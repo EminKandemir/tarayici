@@ -79,4 +79,52 @@ final class ScanStoreTests: XCTestCase {
         XCTAssertEqual(exportFileName(name: "Ön göğüs", ext: "stl"), "Ön_göğüs.stl")
         XCTAssertEqual(exportFileName(name: "Fare", ext: "3mf", suffix: "_mm"), "Fare_mm.3mf")
     }
+
+    func testOldMetaWithoutNewFieldsStillLoads() throws {
+        let id = UUID()
+        let dir = tmp.appendingPathComponent(id.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let json = "{\"createdAt\":\"2026-12-01T10:00:00Z\",\"id\":\"\(id.uuidString)\",\"mode\":\"area\",\"name\":\"Eski\",\"scaleFactor\":1.5}"
+        try Data(json.utf8).write(to: dir.appendingPathComponent("meta.json"))
+        let loaded = try XCTUnwrap(try store.list().first)
+        XCTAssertEqual(loaded.name, "Eski")
+        XCTAssertEqual(loaded.scaleFactor, 1.5)
+        XCTAssertNil(loaded.checkErrorsMillimeters)
+        XCTAssertNil(loaded.pc)
+    }
+
+    func testDisplayModelPrefersPCModel() throws {
+        let meta = try store.create(name: "A", mode: .precise)
+        XCTAssertFalse(store.hasPCModel(meta.id))
+        XCTAssertEqual(store.displayModelURL(for: meta.id), store.modelURL(for: meta.id))
+        try Data("v 0 0 0\n".utf8).write(to: store.pcModelURL(for: meta.id))
+        XCTAssertTrue(store.hasPCModel(meta.id))
+        XCTAssertEqual(store.displayModelURL(for: meta.id), store.pcModelURL(for: meta.id))
+    }
+
+    func testResetForRecaptureClearsPCModelAndCheck() throws {
+        var meta = try store.create(name: "A", mode: .precise)
+        meta.scaleFactor = 1.1
+        meta.checkErrorsMillimeters = [0.4]
+        meta.pc = PCReport(scaled: true)
+        try store.save(meta)
+        try Data("v 0 0 0\n".utf8).write(to: store.pcModelURL(for: meta.id))
+        let reset = try store.resetForRecapture(meta)
+        XCTAssertEqual(reset.scaleFactor, 1)
+        XCTAssertNil(reset.checkErrorsMillimeters)
+        XCTAssertNil(reset.pc)
+        XCTAssertFalse(store.hasPCModel(meta.id))
+    }
+
+    func testEffectiveScaleFactor() {
+        var meta = ScanMeta(id: UUID(), name: "A", createdAt: Date(), mode: .precise, scaleFactor: 1.3)
+        XCTAssertEqual(meta.effectiveScaleFactor(usingPCModel: false), 1.3)
+        XCTAssertTrue(meta.isScaled(usingPCModel: false))
+        meta.pc = PCReport(scaled: true)
+        XCTAssertEqual(meta.effectiveScaleFactor(usingPCModel: true), 1)
+        XCTAssertTrue(meta.isScaled(usingPCModel: true))
+        meta.pc = PCReport(scaled: false)
+        meta.scaleFactor = 1
+        XCTAssertFalse(meta.isScaled(usingPCModel: true))
+    }
 }

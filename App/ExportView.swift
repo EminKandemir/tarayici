@@ -61,6 +61,8 @@ struct ExportView: View {
     let meta: ScanMeta
     /// Ölçüm ekranında hesaplanan açık kenar sayısı (yalnızca nesne modu; bilinmiyorsa nil).
     var openEdges: Int? = nil
+    /// Gösterilen (ve dışa aktarılan) model PC'den inen sadeleştirilmiş kopya mı?
+    var usingPCModel: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @State private var format: ExportFormat = .stl
@@ -73,17 +75,26 @@ struct ExportView: View {
             Form {
                 Section("Biçim") {
                     Picker("Biçim", selection: $format) {
-                        ForEach(ExportFormat.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(formats) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .disabled(isWorking)
                     Text(verbatim: note)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if meta.scaleFactor == 1 {
+                    if !meta.isScaled(usingPCModel: usingPCModel) {
                         Text("Uyarı: Bu tarama kalibre edilmemiş. Ölçüler birkaç mm sapabilir.")
                             .font(.footnote)
                             .foregroundStyle(.orange)
+                    } else if !usingPCModel, meta.checkErrorsMillimeters == nil {
+                        Text("Kontrol ölçümü yapılmadı: ölçeğin gerçek hatası bilinmiyor.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if usingPCModel, let report = meta.pc {
+                        Text(verbatim: "Bu, PC modelinin telefona inen sadeleştirilmiş kopyası. Tam çözünürlüklü dosyalar PC'de: \(report.outputFolder)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     if let openEdges, openEdges > 0 {
                         Text("Uyarı: Model kapalı değil (\(openEdges) açık kenar). Alt ya da bazı yüzler yakalanmamış; o bölgelerin ölçüsü eksik.")
@@ -106,10 +117,10 @@ struct ExportView: View {
                             .foregroundStyle(.red)
                     }
                 }
-                Section("Bilgisayar için (RealityScan)") {
+                Section("Fotoğrafları elle taşı") {
                     Button("Fotoğrafları dışa aktar (ZIP)") { startPhotoExport() }
                         .disabled(isWorking)
-                    Text("Çekim fotoğrafları JPEG olarak; işaretçi kâğıdı mesafeleri ve RealityScan yönergesi (BENIOKU.txt) pakete eklenir.")
+                    Text("Çekim fotoğrafları JPEG olarak; işaretçi tanımı, bilinen mesafeler ve yönerge (BENIOKU.txt) pakete eklenir. Otomatik yol için ölçüm ekranında \"PC'de hassas model\"i kullan.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -127,10 +138,15 @@ struct ExportView: View {
         }
     }
 
+    /// PC modelinde renk dokusu ve USDZ yoktur.
+    private var formats: [ExportFormat] {
+        usingPCModel ? [.stl, .obj, .threeMF] : ExportFormat.allCases
+    }
+
     private var note: String {
         switch format {
         case .stl, .obj, .threeMF:
-            "Milimetre cinsinden; kalibrasyon katsayısı (\(meta.scaleFactor.formatted(.number.precision(.fractionLength(4)).locale(Locale(identifier: "tr_TR"))))) köşelere işlenir. Z yukarı, taban Z = 0, ortası orijinde. Fusion'da birim olarak mm seç."
+            "Milimetre cinsinden; ölçek katsayısı (\(meta.effectiveScaleFactor(usingPCModel: usingPCModel).formatted(.number.precision(.fractionLength(4)).locale(Locale(identifier: "tr_TR"))))) köşelere işlenir. Z yukarı, taban Z = 0, ortası orijinde. Fusion'da birim olarak mm seç."
         case .colored:
             "ZIP içinde OBJ + MTL + PNG doku; mm, kalibre, Z yukarı. Üç dosyayı aynı klasöre çıkar. Blender ve Windows 3D Görüntüleyici'de renkli açılır; Fusion rengi göstermez."
         case .usdz:
@@ -142,14 +158,15 @@ struct ExportView: View {
         let store = store
         let meta = meta
         let format = format
-        run { try Self.writeExport(store: store, meta: meta, format: format) }
+        let usingPCModel = usingPCModel
+        run { try Self.writeExport(store: store, meta: meta, format: format, usingPCModel: usingPCModel) }
     }
 
     private func startPhotoExport() {
         let store = store
         let meta = meta
-        let distances = MarkerDistances.load()
-        run { try Self.writePhotoPackage(store: store, meta: meta, distances: distances) }
+        let scale = MarkerPrint.scale()
+        run { try Self.writePhotoPackage(store: store, meta: meta, scale: scale) }
     }
 
     /// Ağır yazma işini ana thread dışında çalıştırır, bitince paylaşım sayfasını açar.
@@ -174,8 +191,11 @@ struct ExportView: View {
     }
 
     /// Ana thread dışında çağrılır: mesh çıkar, ölçekle, geçici klasöre yaz.
-    private nonisolated static func writeExport(store: ScanStore, meta: ScanMeta, format: ExportFormat) throws -> URL {
-        let source = store.modelURL(for: meta.id)
+    private nonisolated static func writeExport(
+        store: ScanStore, meta: ScanMeta, format: ExportFormat, usingPCModel: Bool
+    ) throws -> URL {
+        let source = usingPCModel ? store.pcModelURL(for: meta.id) : store.modelURL(for: meta.id)
+        let scaleFactor = meta.effectiveScaleFactor(usingPCModel: usingPCModel)
         guard FileManager.default.fileExists(atPath: source.path) else {
             throw ExportError.missingModel
         }
@@ -191,18 +211,18 @@ struct ExportView: View {
             case .usdz:
                 try fm.copyItem(at: source, to: target)
             case .stl:
-                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor))
-                let data = STLWriter.binary(mesh, header: "Tarayici mm Z-up scale=\(meta.scaleFactor)")
+                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: scaleFactor))
+                let data = STLWriter.binary(mesh, header: "Tarayici mm Z-up scale=\(scaleFactor)")
                 try data.write(to: target, options: .atomic)
             case .obj:
-                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor))
+                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: scaleFactor))
                 try OBJWriter.text(mesh).write(to: target, atomically: true, encoding: .utf8)
             case .threeMF:
-                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: meta.scaleFactor))
+                let mesh = try cadOriented(exportMesh(extractMesh(from: source), scaleFactor: scaleFactor))
                 try ThreeMFWriter.data(mesh).write(to: target, options: .atomic)
             case .colored:
                 let asset = try loadAsset(from: source)
-                let mesh = try cadOriented(exportMesh(extractMesh(from: asset), scaleFactor: meta.scaleFactor))
+                let mesh = try cadOriented(exportMesh(extractMesh(from: asset), scaleFactor: scaleFactor))
                 guard mesh.hasTexCoords, let png = baseColorTexturePNG(from: asset) else {
                     throw ExportError.noTexture
                 }
@@ -221,9 +241,9 @@ struct ExportView: View {
 }
 
 extension ExportView {
-    /// Çekim fotoğrafları JPEG (EXIF korunur) + ölçek mesafeleri CSV + yönerge, diske akan ZIP.
+    /// Çekim fotoğrafları JPEG (EXIF korunur) + işaretçi tanımı + bilinen mesafeler + yönerge, diske akan ZIP.
     nonisolated static func writePhotoPackage(
-        store: ScanStore, meta: ScanMeta, distances: [MarkerSheet.Pair: Double]
+        store: ScanStore, meta: ScanMeta, scale: MarkerSheet.PrintScale
     ) throws -> URL {
         let fm = FileManager.default
         let images = store.imagesFolder(for: meta.id)
@@ -246,7 +266,10 @@ extension ExportView {
                     try zip.add(path: String(format: "IMG_%04d.jpg", index + 1), data: data)
                 }
             }
-            try zip.add(path: "olcek_mesafeleri.csv", data: Data(MarkerSheet.distancesCSV(distances).utf8))
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try zip.add(path: "isaretciler.json", data: try encoder.encode(MarkerSheet.markerSet(scale: scale)))
+            try zip.add(path: "olcek_mesafeleri.csv", data: Data(MarkerSheet.distancesCSV(scale: scale).utf8))
             try zip.add(path: "BENIOKU.txt", data: Data(photoPackageReadme.utf8))
             try zip.finish()
         } catch let error as ExportError {
@@ -254,12 +277,12 @@ extension ExportView {
         } catch {
             throw ExportError.writeFailed(error.localizedDescription)
         }
-        AppLog.shared.add("Fotoğraf paketi: \(names.count) fotoğraf, \(distances.count) ölçek mesafesi")
+        AppLog.shared.add("Fotoğraf paketi: \(names.count) fotoğraf")
         return target
     }
 
     /// HEIC/JPEG -> JPEG (%95); `AddImageFromSource` EXIF'i (odak uzaklığı vb.) korur.
-    private nonisolated static func jpegData(from url: URL) throws -> Data {
+    nonisolated static func jpegData(from url: URL) throws -> Data {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw ExportError.writeFailed("Fotoğraf okunamadı: \(url.lastPathComponent)")
         }
@@ -278,20 +301,24 @@ extension ExportView {
     }
 
     private nonisolated static let photoPackageReadme = """
-    Tarayıcı fotoğraf paketi — RealityScan için
+    Tarayıcı fotoğraf paketi
+
+    Otomatik yol: uygulamadaki "PC'de hassas model" fotoğrafları PC'ye kendisi gönderir.
+    Bu paket, fotoğrafları elle taşımak ya da RealityScan gibi başka bir programda denemek içindir.
     (Menü adları RealityScan sürümüne göre biraz farklı olabilir.)
 
     1. Bu ZIP'i bir klasöre çıkar. RealityScan'de Inputs ile tüm IMG_*.jpg dosyalarını ekle.
-    2. Align Images ile hizala.
-    3. İşaretçi kâğıdı kullandıysan: her hedefin merkezine (iki siyah çeyreğin kesiştiği nokta)
-       en az 2 fotoğrafta kontrol noktası koy. Noktaları hedef numarasıyla adlandır (1–6).
-    4. olcek_mesafeleri.csv'deki her satır için ilgili iki kontrol noktası arasına mesafe kısıtı
+    2. İşaretçi kâğıdı ya da şerit kullandıysan: Detect Markers ile AprilTag 36h11 ailesini seç.
+       Etiket numaraları kâğıtta yazar (0–7 sayfa, 8–9 ve 10–11 şeritler).
+    3. Align Images ile hizala.
+    4. olcek_mesafeleri.csv'deki satırlardan birkaçı için ilgili iki etiket arasına mesafe kısıtı
        (distance constraint) ekle. Değeri METRE olarak gir: mesafe_m sütunu.
        Bir çifti kısıt yapma, kontrol için ayır: modelde ölçüp CSV'deki değerle karşılaştır.
     5. Kısıtlardan sonra Align Images'i yeniden çalıştır; ölçek ancak böyle uygulanır.
     6. Model oluştur (Normal Detail), sonra mesh'i OBJ/STL olarak dışa aktar.
        Dışa aktarma birimini kontrol et; Fusion'da milimetre ile içe aktar.
 
+    isaretciler.json: etiket merkezlerinin mm konumu (x sağa, y yukarı), yazıcı düzeltmesi uygulanmış.
     Not: Masaüstü modelin kendi ölçeği yoktur. Kısıt girilmezse boyutlar keyfidir.
     """
 }

@@ -60,4 +60,41 @@ final class CalibrationTests: XCTestCase {
             XCTAssertEqual($0 as? CalibrationError, .nonPositiveReal)
         }
     }
+
+    func testCalibrateKeepsCheckPairsOutOfTheFit() throws {
+        // Ölçek yalnızca ilk çiftten: 1.2. Kontrol: 0.05 m · 1.2 · 1000 = 60 mm, bilinen 59.5 -> +0.5.
+        let result = try calibrate([
+            CalibrationPair(measuredMeters: 0.1, realMillimeters: 120),
+            CalibrationPair(measuredMeters: 0.05, realMillimeters: 59.5, isCheck: true),
+        ])
+        XCTAssertEqual(result.scaleFactor, 1.2, accuracy: 1e-9)
+        XCTAssertEqual(result.fitResidualsMillimeters.count, 1)
+        XCTAssertEqual(result.fitResidualsMillimeters[0], 0, accuracy: 1e-9)
+        XCTAssertEqual(result.checkErrorsMillimeters.count, 1)
+        XCTAssertEqual(result.checkErrorsMillimeters[0], 0.5, accuracy: 1e-9)
+        XCTAssertEqual(result.worstCheckMillimeters ?? 0, 0.5, accuracy: 1e-9)
+    }
+
+    func testCalibrateWithoutChecksHasNoCheckError() throws {
+        let result = try calibrate([CalibrationPair(measuredMeters: 0.1, realMillimeters: 120)])
+        XCTAssertTrue(result.checkErrorsMillimeters.isEmpty)
+        XCTAssertNil(result.worstCheckMillimeters)
+    }
+
+    func testCalibrateNeedsAFitPairAndValidChecks() {
+        XCTAssertThrowsError(try calibrate([CalibrationPair(measuredMeters: 0.1, realMillimeters: 120, isCheck: true)])) {
+            XCTAssertEqual($0 as? CalibrationError, .noPairs)
+        }
+        XCTAssertThrowsError(try calibrate([
+            CalibrationPair(measuredMeters: 0.1, realMillimeters: 120),
+            CalibrationPair(measuredMeters: 0, realMillimeters: 10, isCheck: true),
+        ])) {
+            XCTAssertEqual($0 as? CalibrationError, .nonPositiveMeasured)
+        }
+    }
+
+    func testWorstByMagnitudeKeepsSign() {
+        XCTAssertEqual(worstByMagnitude([0.2, -0.7, 0.5]), -0.7)
+        XCTAssertNil(worstByMagnitude([]))
+    }
 }

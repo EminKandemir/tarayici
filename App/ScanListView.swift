@@ -7,6 +7,8 @@ enum ScanRoute: Hashable {
     case capture(UUID)
     case reconstruct(UUID)
     case detail(UUID)
+    /// Fotoğrafları PC'ye gönderip hassas modeli orada hesaplatma.
+    case pcSend(UUID)
     case log
 }
 
@@ -116,8 +118,14 @@ struct ScanListView: View {
             LogView()
         case .capture(let id):
             if let meta = meta(for: id) {
-                CaptureView(store: store, meta: meta) {
-                    path = [.reconstruct(id)]
+                if meta.mode == .precise {
+                    PreciseCaptureView(store: store, meta: meta) {
+                        path = [.pcSend(id)]
+                    }
+                } else {
+                    CaptureView(store: store, meta: meta) {
+                        path = [.reconstruct(id)]
+                    }
                 }
             } else {
                 MissingScanView()
@@ -141,6 +149,18 @@ struct ScanListView: View {
             } else {
                 MissingScanView()
             }
+        case .pcSend(let id):
+            if let meta = meta(for: id) {
+                PCSendView(
+                    store: store,
+                    meta: meta,
+                    onFinished: { _ in path = [.detail(id)] },
+                    onPreview: { path = [.reconstruct(id)] },
+                    onRecapture: { path = [.capture(id)] }
+                )
+            } else {
+                MissingScanView()
+            }
         }
     }
 
@@ -148,15 +168,20 @@ struct ScanListView: View {
         scans.first { $0.id == id }
     }
 
-    /// Model varsa detaya, fotoğraf varsa model oluşturmaya, yoksa çekime gider.
+    /// Model varsa detaya; fotoğraf varsa model oluşturmaya (hassas taramada PC'ye gönderme
+    /// ekranına); yoksa çekime gider.
     private func open(_ meta: ScanMeta) {
         let fm = FileManager.default
-        if fm.fileExists(atPath: store.modelURL(for: meta.id).path) {
+        if fm.fileExists(atPath: store.displayModelURL(for: meta.id).path) {
             path.append(.detail(meta.id))
             return
         }
         let images = (try? fm.contentsOfDirectory(atPath: store.imagesFolder(for: meta.id).path)) ?? []
-        path.append(images.isEmpty ? .capture(meta.id) : .reconstruct(meta.id))
+        if images.isEmpty {
+            path.append(.capture(meta.id))
+        } else {
+            path.append(meta.mode == .precise ? .pcSend(meta.id) : .reconstruct(meta.id))
+        }
     }
 
     private func create(name: String, mode: ScanMode) {
@@ -215,16 +240,31 @@ private struct ScanRow: View {
             .foregroundStyle(.secondary)
             Text(verbatim: calibrationText)
                 .font(.footnote)
-                .foregroundStyle(meta.scaleFactor == 1 ? Color.orange : Color.secondary)
+                .foregroundStyle(isScaled ? Color.secondary : Color.orange)
         }
     }
 
+    /// PC raporu varsa gösterilen model PC kopyasıdır (ikisi birlikte yazılır, birlikte silinir).
+    private var isScaled: Bool {
+        meta.isScaled(usingPCModel: meta.pc != nil)
+    }
+
+    private static let turkish = Locale(identifier: "tr_TR")
+
     private var calibrationText: String {
+        if let pc = meta.pc {
+            guard pc.scaled else { return "PC modeli · ölçeksiz (işaretçi görülmedi)" }
+            guard let worst = pc.checkMaxMillimeters else { return "PC modeli · ölçekli" }
+            let text = abs(worst).formatted(.number.precision(.fractionLength(2)).locale(Self.turkish))
+            return "PC modeli · kontrol hatası en çok \(text) mm"
+        }
         guard meta.scaleFactor != 1 else { return "Kalibre edilmemiş" }
-        let factor = meta.scaleFactor.formatted(
-            .number.precision(.fractionLength(4)).locale(Locale(identifier: "tr_TR"))
-        )
-        return "Ölçek ×\(factor)"
+        let factor = meta.scaleFactor.formatted(.number.precision(.fractionLength(4)).locale(Self.turkish))
+        guard let checks = meta.checkErrorsMillimeters, let worst = worstByMagnitude(checks) else {
+            return "Ölçek ×\(factor)"
+        }
+        let text = abs(worst).formatted(.number.precision(.fractionLength(1)).locale(Self.turkish))
+        return "Ölçek ×\(factor) · kontrol hatası \(text) mm"
     }
 }
 
@@ -241,6 +281,17 @@ private struct NewScanSheet: View {
     @State private var name = "Tarama"
     @State private var mode: ScanMode = .area
 
+    private var modeNote: String {
+        switch mode {
+        case .area:
+            "Alan: yerinde duran bölge (konsol, cep). Model telefonda oluşur, ölçek kumpasla."
+        case .object:
+            "Nesne: masada, etrafında dönülebilen parça. Model telefonda oluşur, ölçek kumpasla."
+        case .precise:
+            "Hassas: kilitli kamerayla fotoğraf çekilir, model bilgisayarda hesaplanır, ölçek işaretçi kâğıdından gelir. En doğru yol; PC'de yardımcı programın açık olması gerekir."
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -248,8 +299,12 @@ private struct NewScanSheet: View {
                 Picker("Mod", selection: $mode) {
                     Text(ScanMode.area.title).tag(ScanMode.area)
                     Text(ScanMode.object.title).tag(ScanMode.object)
+                    Text(ScanMode.precise.title).tag(ScanMode.precise)
                 }
                 .pickerStyle(.segmented)
+                Text(modeNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             .navigationTitle("Yeni tarama")
             .toolbar {
@@ -270,6 +325,7 @@ extension ScanMode {
         switch self {
         case .area: "Alan"
         case .object: "Nesne"
+        case .precise: "Hassas"
         }
     }
 }

@@ -9,3 +9,8 @@ Payload/
 xcuserdata/
 # Kamera bölümünün kaynağı (EminKandemir/kadraj); CI her derlemede buraya alır.
 vendor/
+# PC yardımcısı: indirilen COLMAP, yerel ayar (eşleştirme kodu) ve deneme çıktıları.
+pc/tools/
+pc/ayar.json
+pc/**/__pycache__/
+pc/tests/out/

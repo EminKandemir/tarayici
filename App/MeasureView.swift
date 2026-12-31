@@ -20,8 +20,11 @@ struct MeasureView: View {
     @State private var useMulti = false
     @State private var pairs: [CalibrationPair] = []
     @State private var openEdges: Int?
+    /// Gösterilen model PC'den inen kopya mı? (Varsa cihazda üretilenin yerine o gösterilir.)
+    @State private var usingPC = false
 
     @State private var showExport = false
+    @State private var showPC = false
     @State private var confirmRecapture = false
     @State private var errorMessage: String?
     @State private var infoMessage: String?
@@ -33,6 +36,16 @@ struct MeasureView: View {
         self.store = store
         self.onRecapture = onRecapture
         _meta = State(initialValue: meta)
+    }
+
+    /// Gösterilen modele uygulanan katsayı: PC modeli işaretçilerden ölçekliyse 1.
+    private var scale: Double {
+        meta.effectiveScaleFactor(usingPCModel: usingPC)
+    }
+
+    /// PC modeli işaretçilerden ölçeklendiyse telefonda kalibrasyon yapılmaz.
+    private var pcScaled: Bool {
+        usingPC && (meta.pc?.scaled ?? false)
     }
 
     /// Seçili iki nokta arası ölçeksiz mesafe (metre, model birimi).
@@ -73,11 +86,27 @@ struct MeasureView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .sheet(isPresented: $showExport) {
-            ExportView(store: store, meta: meta, openEdges: openEdges)
+            ExportView(store: store, meta: meta, openEdges: openEdges, usingPCModel: usingPC)
+        }
+        .sheet(isPresented: $showPC) {
+            NavigationStack {
+                PCSendView(
+                    store: store,
+                    meta: meta,
+                    onFinished: { updated in
+                        showPC = false
+                        showPCModel(updated)
+                    },
+                    onClose: { showPC = false }
+                )
+            }
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Dışa aktar") { showExport = true }
+            }
+            ToolbarItem(placement: .secondaryAction) {
+                Button("PC'de hassas model") { showPC = true }
             }
             ToolbarItem(placement: .secondaryAction) {
                 Button("Yeniden çek", role: .destructive) { confirmRecapture = true }
@@ -102,7 +131,7 @@ struct MeasureView: View {
 
             HStack {
                 if let rawMeters {
-                    Text(verbatim: "\(formatMillimeters(rawMeters * meta.scaleFactor * 1000)) mm")
+                    Text(verbatim: "\(formatMillimeters(rawMeters * scale * 1000)) mm")
                         .font(.title2.monospacedDigit())
                 } else {
                     Text(picks.isEmpty ? "Ölçmek için iki noktaya dokun" : "İkinci noktaya dokun")
@@ -116,43 +145,71 @@ struct MeasureView: View {
 
             Divider()
 
-            HStack {
-                TextField("Gerçek uzunluk (mm)", text: $realText)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($realFieldFocused)
-                Button("Kalibre et") { calibrate() }
-                    .buttonStyle(.borderedProminent)
-            }
-
-            Toggle("Birden çok ölçümle kalibre et", isOn: $useMulti)
-                .onChange(of: useMulti) { pairs = [] }
-
-            if useMulti {
-                Text("Farklı yönlerde 2–6 uzunluk ölç; en uzunları seç. Her biri için iki nokta, gerçek mm, \"Ölçümü ekle\".")
+            if pcScaled, let report = meta.pc {
+                Text("PC modeli: ölçek işaretçilerden geldi, telefonda kalibrasyon gerekmez.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
-                ForEach(Array(pairs.enumerated()), id: \.offset) { index, pair in
-                    Text(verbatim: "\(index + 1)) gerçek \(formatMillimeters(pair.realMillimeters)) mm · model \(formatMillimeters(pair.measuredMeters * 1000)) mm (ham)")
-                        .font(.footnote.monospacedDigit())
-                }
-                HStack {
-                    Text(verbatim: "Ölçümler: \(pairs.count)/\(Self.maxPairs)")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Ölçümü ekle") { addPair() }
-                        .disabled(rawMeters == nil || pairs.count >= Self.maxPairs)
-                    if !pairs.isEmpty {
-                        Button("Sıfırla") { pairs = [] }
-                    }
-                }
+                PCReportSummary(report: report)
+            } else {
+                calibrationControls
             }
-
-            Text(verbatim: "Ölçek katsayısı: \(meta.scaleFactor.formatted(.number.precision(.fractionLength(4)).locale(Self.turkish)))")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
         .padding()
+    }
+
+    @ViewBuilder
+    private var calibrationControls: some View {
+        HStack {
+            TextField("Gerçek uzunluk (mm)", text: $realText)
+                .keyboardType(.decimalPad)
+                .textFieldStyle(.roundedBorder)
+                .focused($realFieldFocused)
+            Button("Kalibre et") { runCalibration() }
+                .buttonStyle(.borderedProminent)
+        }
+
+        Toggle("Birden çok ölçümle kalibre et", isOn: $useMulti)
+            .onChange(of: useMulti) { pairs = [] }
+
+        if useMulti {
+            Text("Farklı yönlerde 2–6 uzunluk ölç; en uzunları seç. Her biri için iki nokta, gerçek mm, \"Ölçümü ekle\". Bir ölçümü \"Kontrol olarak ekle\": ölçeğe girmez, gerçek hatayı gösterir.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            ForEach(Array(pairs.enumerated()), id: \.offset) { index, pair in
+                Text(verbatim: "\(index + 1)) gerçek \(formatMillimeters(pair.realMillimeters)) mm · model \(formatMillimeters(pair.measuredMeters * 1000)) mm (ham)\(pair.isCheck ? " · kontrol" : "")")
+                    .font(.footnote.monospacedDigit())
+            }
+            HStack {
+                Text(verbatim: "Ölçümler: \(pairs.count)/\(Self.maxPairs)")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !pairs.isEmpty {
+                    Button("Sıfırla") { pairs = [] }
+                }
+            }
+            HStack {
+                Button("Ölçümü ekle") { addPair(isCheck: false) }
+                    .disabled(rawMeters == nil || pairs.count >= Self.maxPairs)
+                Spacer()
+                Button("Kontrol olarak ekle") { addPair(isCheck: true) }
+                    .disabled(rawMeters == nil || pairs.count >= Self.maxPairs)
+            }
+            .buttonStyle(.bordered)
+        }
+
+        Text(verbatim: "Ölçek katsayısı: \(meta.scaleFactor.formatted(.number.precision(.fractionLength(4)).locale(Self.turkish)))")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        if meta.scaleFactor != 1 {
+            if let checks = meta.checkErrorsMillimeters, let worst = worstByMagnitude(checks) {
+                Text(verbatim: "Kontrol hatası: \(checks.map(signedMillimeters).joined(separator: " / ")) mm")
+                    .font(.footnote)
+                    .foregroundStyle(abs(worst) > 1 ? Color.orange : Color.secondary)
+            } else {
+                Text("Kontrol ölçümü yok: gerçek hata bilinmiyor.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private static let turkish = Locale(identifier: "tr_TR")
@@ -161,20 +218,30 @@ struct MeasureView: View {
         value.formatted(.number.precision(.fractionLength(1)).locale(Self.turkish))
     }
 
+    /// İşaretli gösterim: "+0,4" / "-0,4".
+    private func signedMillimeters(_ value: Double) -> String {
+        (value >= 0 ? "+" : "") + formatMillimeters(value)
+    }
+
     // MARK: - Yükleme
 
     /// Sahne ve mesh bir kez, aynı `MDLAsset`'ten, ana thread dışında üretilir
     /// (`MDLAsset` arka plan görevinden çıkmaz; MainActor'a yalnızca `LoadedModel` gelir).
     private func load() async {
         guard model == nil else { return }
-        let url = store.modelURL(for: meta.id)
+        let fromPC = store.hasPCModel(meta.id)
+        let url = store.displayModelURL(for: meta.id)
         do {
             let loaded = try await Task.detached(priority: .userInitiated) {
                 try loadModel(from: url)
             }.value
             markerRadius = Self.markerRadius(for: loaded.mesh)
+            usingPC = fromPC
             model = loaded
-            if meta.mode == .object {
+            if fromPC {
+                AppLog.shared.add("PC modeli gösteriliyor (\(meta.pc?.scaled == true ? "ölçekli" : "ölçeksiz"))")
+            }
+            if meta.mode == .object, !fromPC {
                 let mesh = loaded.mesh
                 let edges = await Task.detached(priority: .utility) { boundaryEdgeCount(mesh) }.value
                 openEdges = edges
@@ -250,19 +317,20 @@ struct MeasureView: View {
         return CalibrationPair(measuredMeters: rawMeters, realMillimeters: real)
     }
 
-    private func addPair() {
+    private func addPair(isCheck: Bool) {
         realFieldFocused = false
-        guard pairs.count < Self.maxPairs, let pair = currentPair() else { return }
+        guard pairs.count < Self.maxPairs, var pair = currentPair() else { return }
+        pair.isCheck = isCheck
         pairs.append(pair)
         errorMessage = nil
-        infoMessage = "Ölçüm eklendi (\(pairs.count)/\(Self.maxPairs)). Yenisi için iki nokta seç ve gerçek uzunluğu gir."
+        infoMessage = "\(isCheck ? "Kontrol ölçümü" : "Ölçüm") eklendi (\(pairs.count)/\(Self.maxPairs)). Yenisi için iki nokta seç ve gerçek uzunluğu gir."
         picks = []
         realText = ""
     }
 
     // MARK: - Kalibrasyon
 
-    private func calibrate() {
+    private func runCalibration() {
         realFieldFocused = false
         var used: [CalibrationPair]
         if useMulti {
@@ -276,14 +344,18 @@ struct MeasureView: View {
                 fail("Önce en az bir ölçüm ekle.")
                 return
             }
+            guard used.contains(where: { !$0.isCheck }) else {
+                fail("Yalnızca kontrol ölçümü var. Ölçek için en az bir normal ölçüm ekle.")
+                return
+            }
         } else {
             guard let pair = currentPair() else { return }
             used = [pair]
         }
 
-        let factor: Double
+        let result: CalibrationResult
         do {
-            factor = try fitScaleFactor(used)
+            result = try calibrate(used)
         } catch CalibrationError.nonPositiveMeasured {
             fail("İki nokta aynı, farklı noktalar seç")
             return
@@ -295,8 +367,10 @@ struct MeasureView: View {
             return
         }
 
+        let factor = result.scaleFactor
         var updated = meta
         updated.scaleFactor = factor
+        updated.checkErrorsMillimeters = result.checkErrorsMillimeters.isEmpty ? nil : result.checkErrorsMillimeters
         do {
             try store.save(updated)
         } catch {
@@ -308,15 +382,35 @@ struct MeasureView: View {
         picks = []
         realText = ""
         errorMessage = nil
-        if used.count > 1 {
-            let residuals = used.map { residualMillimeters($0, scaleFactor: factor) }
-            let text = residuals.map { (($0 >= 0) ? "+" : "") + formatMillimeters($0) }.joined(separator: " / ")
-            infoMessage = "Kalibre edildi (\(used.count) ölçüm). Kalan hata: \(text) mm"
+        var parts = ["Kalibre edildi (\(result.fitResidualsMillimeters.count) ölçüm)."]
+        if result.fitResidualsMillimeters.count > 1 {
+            let text = result.fitResidualsMillimeters.map(signedMillimeters).joined(separator: " / ")
+            parts.append("Kalan hata: \(text) mm.")
             AppLog.shared.add("Kalibrasyon kalan hataları (mm): \(text)")
-        } else {
-            infoMessage = "Kalibre edildi."
         }
+        if !result.checkErrorsMillimeters.isEmpty {
+            let text = result.checkErrorsMillimeters.map(signedMillimeters).joined(separator: " / ")
+            parts.append("Kontrol hatası: \(text) mm.")
+            AppLog.shared.add("Kontrol hatası (mm): \(text)")
+        } else if useMulti {
+            parts.append("Kontrol ölçümü yok: gerçek hata bilinmiyor.")
+        }
+        infoMessage = parts.joined(separator: " ")
         AppLog.shared.add("Kalibre edildi: \(meta.name), katsayı \(factor), \(used.count) ölçüm")
+    }
+
+    // MARK: - PC modeli
+
+    /// PC hesabı bitip model indiğinde: ekrandaki model PC kopyasıyla değiştirilir.
+    private func showPCModel(_ updated: ScanMeta) {
+        meta = updated
+        model = nil
+        picks = []
+        pairs = []
+        openEdges = nil
+        errorMessage = nil
+        infoMessage = nil
+        Task { await load() }
     }
 
     // MARK: - Yeniden çekim

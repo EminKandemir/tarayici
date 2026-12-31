@@ -91,8 +91,8 @@ struct ReconstructionView: View {
             try? fm.removeItem(at: output)
         }
         var configuration = PhotogrammetrySession.Configuration()
-        if meta.mode == .area {
-            // Alan taramasında nesne maskeleme kapatılır (arka plan da modele girer).
+        if meta.mode != .object {
+            // Alan ve hassas taramada nesne maskeleme kapatılır (arka plan da modele girer).
             configuration.isObjectMaskingEnabled = false
         }
         let current: PhotogrammetrySession

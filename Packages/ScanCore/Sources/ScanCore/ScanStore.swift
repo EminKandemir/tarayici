@@ -1,7 +1,8 @@
 import Foundation
 
 public enum ScanMode: String, Codable, Sendable {
-    case object, area
+    /// `precise`: kilitli kamerayla çekilen, PC'de hesaplanmak üzere tutulan fotoğraf seti.
+    case object, area, precise
 }
 
 public struct ScanMeta: Codable, Equatable, Identifiable, Sendable {
@@ -10,17 +11,37 @@ public struct ScanMeta: Codable, Equatable, Identifiable, Sendable {
     public var createdAt: Date
     public var mode: ScanMode
     public var scaleFactor: Double
+    /// Son kalibrasyondaki kontrol çiftlerinin hatası (mm, ölçülen − bilinen); kontrol yoksa nil.
+    public var checkErrorsMillimeters: [Double]?
+    /// PC'de hesaplanan modelin raporu; PC modeli yoksa nil.
+    public var pc: PCReport?
 
-    public init(id: UUID, name: String, createdAt: Date, mode: ScanMode, scaleFactor: Double = 1) {
+    public init(
+        id: UUID, name: String, createdAt: Date, mode: ScanMode, scaleFactor: Double = 1,
+        checkErrorsMillimeters: [Double]? = nil, pc: PCReport? = nil
+    ) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.mode = mode
         self.scaleFactor = scaleFactor
+        self.checkErrorsMillimeters = checkErrorsMillimeters
+        self.pc = pc
+    }
+
+    /// PC modeli işaretçilerden ölçeklenmişse model zaten gerçek boyuttadır (katsayı 1);
+    /// aksi halde telefonda yapılan kalibrasyonun katsayısı geçerlidir.
+    public func effectiveScaleFactor(usingPCModel: Bool) -> Double {
+        usingPCModel && (pc?.scaled ?? false) ? 1 : scaleFactor
+    }
+
+    /// Gösterilen model gerçek boyuta ölçeklenmiş mi?
+    public func isScaled(usingPCModel: Bool) -> Bool {
+        effectiveScaleFactor(usingPCModel: usingPCModel) != 1 || (usingPCModel && (pc?.scaled ?? false))
     }
 }
 
-/// Bir tarama = bir klasör: root/<uuid>/meta.json, Images/, model.usdz.
+/// Bir tarama = bir klasör: root/<uuid>/meta.json, Images/, model.usdz, (varsa) pc_model.obj.
 public final class ScanStore: Sendable {
     private let root: URL
 
@@ -51,6 +72,20 @@ public final class ScanStore: Sendable {
 
     public func modelURL(for id: UUID) -> URL {
         folder(for: id).appendingPathComponent("model.usdz")
+    }
+
+    /// PC'den inen sadeleştirilmiş model (metre, Y yukarı).
+    public func pcModelURL(for id: UUID) -> URL {
+        folder(for: id).appendingPathComponent("pc_model.obj")
+    }
+
+    public func hasPCModel(_ id: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: pcModelURL(for: id).path)
+    }
+
+    /// Gösterilecek model: PC modeli varsa o, yoksa cihazda üretilen.
+    public func displayModelURL(for id: UUID) -> URL {
+        hasPCModel(id) ? pcModelURL(for: id) : modelURL(for: id)
     }
 
     private func metaURL(for id: UUID) -> URL {
@@ -89,7 +124,7 @@ public final class ScanStore: Sendable {
     }
 
     /// Yeniden çekim hazırlığı: Images/ boşaltılır (klasör yeniden oluşturulur),
-    /// model.usdz silinir, ölçek katsayısı 1'e döner ve kaydedilir.
+    /// model.usdz ve PC modeli silinir, ölçek katsayısı 1'e döner ve kaydedilir.
     @discardableResult
     public func resetForRecapture(_ meta: ScanMeta) throws -> ScanMeta {
         let fm = FileManager.default
@@ -102,8 +137,14 @@ public final class ScanStore: Sendable {
         if fm.fileExists(atPath: model.path) {
             try fm.removeItem(at: model)
         }
+        let pcModel = pcModelURL(for: meta.id)
+        if fm.fileExists(atPath: pcModel.path) {
+            try fm.removeItem(at: pcModel)
+        }
         var updated = meta
         updated.scaleFactor = 1
+        updated.checkErrorsMillimeters = nil
+        updated.pc = nil
         try save(updated)
         return updated
     }

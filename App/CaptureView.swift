@@ -217,7 +217,8 @@ struct CaptureView: View {
 @MainActor
 func captureConfiguration(for mode: ScanMode) -> ObjectCaptureSession.Configuration {
     switch mode {
-    case .object, .area:
+    case .object, .area, .precise:
+        // `.precise` bu ekrana gelmez (kendi kilitli kamera ekranı var); switch tam olsun diye burada.
         return ObjectCaptureSession.Configuration()
     }
 }
