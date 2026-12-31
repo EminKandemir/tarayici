@@ -23,6 +23,7 @@ struct PCSendView: View {
     @State private var code = PCSettings.code
     @State private var highQuality = PCSettings.highQuality
     @State private var useMarkers = true
+    @State private var cropToSheet = PCSettings.cropToSheet
     @State private var phase: Phase = .idle
     @State private var statusText = ""
     @State private var progress: Double = 0
@@ -71,6 +72,14 @@ struct PCSendView: View {
                     Text("Kâğıdın X ve Y çizgileri ölçülmemiş: ölçek çizim değerinden alınır, yazıcı sapması düzeltilmez. Taramalar listesindeki \"İşaretçi\"den gir.")
                         .font(.footnote)
                         .foregroundStyle(.orange)
+                }
+                if useMarkers {
+                    Toggle("Masayı ve çevreyi kes", isOn: $cropToSheet)
+                    Text(cropToSheet
+                        ? "Nesne işaretçi kâğıdının üstünde duruyorsa açık kalsın: kâğıt, masa ve arka plan silinir. Kâğıdın dışına taşan yerler de silinir."
+                        : "Yerinde tarama (araç içi) için: hiçbir yer silinmez; kâğıt ve çevre de modelde kalır.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 if !useMarkers {
                     Text("İşaretçi olmadan PC modeli ölçeksiz olur. Telefona inen kopyayı kumpasla kalibre edebilirsin.")
@@ -161,6 +170,7 @@ struct PCSendView: View {
         PCSettings.address = endpoint.display
         PCSettings.code = trimmedCode
         PCSettings.highQuality = highQuality
+        PCSettings.cropToSheet = cropToSheet
         errorMessage = nil
         return PCClient(endpoint: endpoint, code: trimmedCode)
     }
@@ -193,7 +203,8 @@ struct PCSendView: View {
         }
         let markers = useMarkers ? MarkerSheet.markerSet(scale: MarkerPrint.scale()) : nil
         let job = PCJobRequest(
-            name: meta.name, photoCount: names.count, quality: highQuality ? "high" : "normal", markers: markers)
+            name: meta.name, photoCount: names.count, quality: highQuality ? "high" : "normal", markers: markers,
+            crop: useMarkers && cropToSheet)
         phase = .uploading
         progress = 0
         statusText = "Bağlanılıyor…"
@@ -336,6 +347,10 @@ struct PCReportSummary: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(scaleLine)
                 .foregroundStyle(report.scaled ? Color.primary : Color.orange)
+            if report.cropped {
+                Text("Kâğıt, masa ve çevre kesildi; modelin altı açık.")
+                    .foregroundStyle(.secondary)
+            }
             if let worst = report.checkMaxMillimeters {
                 Text(verbatim: "Kontrol hatası: en çok \(millimeters(abs(worst))) mm (\(report.checkCount) mesafe)")
                     .foregroundStyle(abs(worst) > 1 ? Color.orange : Color.primary)

@@ -1,0 +1,35 @@
+Sentetik uctan uca deneme (Blender ile uretilen sahte fotograflar)
+==================================================================
+
+Bu deneme mekanigi kanitlar: HTTP protokolu, COLMAP adimlari, isaret olcumu,
+olcekleme, eksenler, aynalanma olmamasi, dosya ciktilari. Gercek fotograflardaki
+dogrulugu KANITLAMAZ (render goruntulerinde bulaniklik, parlama, mercek hatasi yok).
+
+G = bos bir gecici klasor (ornek: C:\Temp\sentetik)
+
+1) Dokular ve sahne tarifi (A4 isaret sayfasi, 2 serit, 80x50x30 mm kutu,
+   ustunde 20x20x15 mm kup, 60 kamera):
+     py -3.13 doku_uret.py G\doku
+
+2) Blender ile 60 fotograf (2000x1500, EEVEE, yaklasik 15 sn):
+     E:\Blender\blender.exe -b --factory-startup -P blender_sahne.py -- G\doku G\foto
+
+3) Sunucu (ayri pencerede; deneme icin yalnizca bu bilgisayardan erisim):
+     py -3.13 ..\..\tarayici_pc.py --host 127.0.0.1 --port 18765 --ayar G\ayar.json
+
+4) Telefonu taklit eden istemci (yukler, baslatir, bitene kadar sorar,
+   onizlemeyi indirir):
+     py -3.13 telefon_taklit.py --ayar G\ayar.json --port 18765 --foto G\foto ^
+        --sahne G\doku\sahne.json --cikti G\sonuc --ad sentetik_kutu --kalite normal
+   --isaret serit : yalnizca seritleri gonderir (sayfa yok)
+   --isaret yok   : isaret gondermez (olceksiz cikti)
+   --atla N       : her N. fotografi gonderir (daha kisa deneme)
+   --kirpmasiz    : kirpmayi kapatir (kagit, masa ve cevre modelde kalir)
+
+5) Kutuyu modelde olc ve gercek olculerle karsilastir:
+     py -3.13 olc.py E:\Taramalar\sentetik_kutu_<tarih>\sentetik_kutu_mm.stl G\doku\sahne.json
+   "aynali_degil": true olmali; "kutu_hata_mm" olculen eksi gercek (mm).
+
+6) Iptal denemesi (calisan isi iptal eder; COLMAP'in gercekten durdugunu ve
+   buyuk ara dosyalarin silindigini denetler):
+     py -3.13 iptal_dene.py --ayar G\ayar.json --port 18765 --foto G\foto

@@ -27,6 +27,7 @@ enum PCSettings {
     private static let addressKey = "pc.address"
     private static let codeKey = "pc.code"
     private static let qualityKey = "pc.highQuality"
+    private static let cropKey = "pc.crop"
 
     static var address: String {
         get { UserDefaults.standard.string(forKey: addressKey) ?? "" }
@@ -41,6 +42,12 @@ enum PCSettings {
     static var highQuality: Bool {
         get { UserDefaults.standard.bool(forKey: qualityKey) }
         set { UserDefaults.standard.set(newValue, forKey: qualityKey) }
+    }
+
+    /// Hiç ayarlanmadıysa açık: nesne işaretçi kâğıdının üstünde durur, masa kesilir.
+    static var cropToSheet: Bool {
+        get { UserDefaults.standard.object(forKey: cropKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: cropKey) }
     }
 }
 

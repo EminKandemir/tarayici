@@ -34,6 +34,14 @@ final class PCProtocolTests: XCTestCase {
         let markers = try XCTUnwrap(object["markers"] as? [String: Any])
         XCTAssertEqual(markers["tag_size_mm"] as? Double, 24)
         XCTAssertEqual((markers["groups"] as? [[String: Any]])?.count, 3)
+        XCTAssertEqual(object["crop"] as? Bool, true)
+    }
+
+    func testJobRequestCropOff() throws {
+        let request = PCJobRequest(name: "Konsol", photoCount: 3, quality: "high", markers: nil, crop: false)
+        let data = try JSONEncoder().encode(request)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["crop"] as? Bool, false)
     }
 
     func testStatusDecoding() throws {
@@ -48,6 +56,7 @@ final class PCProtocolTests: XCTestCase {
         XCTAssertEqual(report.tagsSeen, [0, 1, 2])
         XCTAssertEqual(report.fitRMSMillimeters ?? 0, 0.12, accuracy: 1e-12)
         XCTAssertNil(report.checkMaxMillimeters)
+        XCTAssertFalse(report.cropped)
         XCTAssertEqual(report.triangles, 1000)
         XCTAssertEqual(report.outputFolder, "E:\\Taramalar\\x")
         XCTAssertEqual(report.warnings, ["a"])

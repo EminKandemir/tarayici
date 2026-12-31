@@ -51,12 +51,15 @@ public struct PCJobRequest: Codable, Equatable, Sendable {
     /// "normal" ya da "high".
     public var quality: String
     public var markers: MarkerSet?
+    /// İşaretçi kâğıdı görülürse kâğıt, masa ve çevre kesilsin mi? Yerinde taramada false.
+    public var crop: Bool
 
-    public init(name: String, photoCount: Int, quality: String, markers: MarkerSet?) {
+    public init(name: String, photoCount: Int, quality: String, markers: MarkerSet?, crop: Bool = true) {
         self.name = name
         self.photoCount = photoCount
         self.quality = quality
         self.markers = markers
+        self.crop = crop
     }
 
     enum CodingKeys: String, CodingKey {
@@ -64,6 +67,7 @@ public struct PCJobRequest: Codable, Equatable, Sendable {
         case photoCount = "photo_count"
         case quality
         case markers
+        case crop
     }
 }
 
@@ -89,6 +93,8 @@ public struct PCReport: Codable, Equatable, Sendable {
     public var files: [String]
     public var seconds: Double
     public var warnings: [String]
+    /// Kâğıt, masa ve çevre kesildi mi?
+    public var cropped: Bool
 
     public init(
         scaled: Bool = false, scaleSource: String = "yok", tagsSeen: [Int] = [],
@@ -96,7 +102,7 @@ public struct PCReport: Codable, Equatable, Sendable {
         checkRMSMillimeters: Double? = nil, checkCount: Int = 0,
         photosTotal: Int = 0, photosRegistered: Int = 0, triangles: Int = 0,
         previewTriangles: Int = 0, sizeMillimeters: [Double] = [], outputFolder: String = "",
-        files: [String] = [], seconds: Double = 0, warnings: [String] = []
+        files: [String] = [], seconds: Double = 0, warnings: [String] = [], cropped: Bool = false
     ) {
         self.scaled = scaled
         self.scaleSource = scaleSource
@@ -114,6 +120,7 @@ public struct PCReport: Codable, Equatable, Sendable {
         self.files = files
         self.seconds = seconds
         self.warnings = warnings
+        self.cropped = cropped
     }
 
     enum CodingKeys: String, CodingKey {
@@ -133,6 +140,7 @@ public struct PCReport: Codable, Equatable, Sendable {
         case files
         case seconds
         case warnings
+        case cropped
     }
 
     public init(from decoder: Decoder) throws {
@@ -153,6 +161,7 @@ public struct PCReport: Codable, Equatable, Sendable {
         files = try c.decodeIfPresent([String].self, forKey: .files) ?? []
         seconds = try c.decodeIfPresent(Double.self, forKey: .seconds) ?? 0
         warnings = try c.decodeIfPresent([String].self, forKey: .warnings) ?? []
+        cropped = try c.decodeIfPresent(Bool.self, forKey: .cropped) ?? false
     }
 }
 

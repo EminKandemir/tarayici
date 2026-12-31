@@ -68,8 +68,34 @@ iOS 16 ve üstünde **Geliştirici Modu** anahtarı genellikle ancak geliştiric
 - Siyah ve parlak yüzeyler LiDAR'ı bozar. Mat sprey veya talk pudrası ile matlaştır.
 - **Log** ekranı hata ayıklama içindir; sorun olursa buradaki kayıtlara bak.
 
+## Hassas tarama (PC ile)
+
+Telefon keskin fotoğraf çeker; Windows bilgisayar modeli hesaplar (COLMAP, ekran kartı ile) ve basılı işaretçilerden gerçek milimetre ölçüsüne getirir. Tam model bilgisayarda kalır, telefona küçültülmüş bir kopya iner.
+
+### Bir kez yapılacaklar
+
+1. Taramalar listesindeki **İşaretçi**'yi aç, PDF'yi paylaş ve A4'e **%100 ölçekte** yazdır ("sayfaya sığdır" kapalı).
+2. Kâğıttaki X ve Y çizgilerini kumpasla ölç ve aynı ekrana gir. Yazıcının ölçek sapması böyle düzeltilir.
+3. İkinci sayfadaki iki şeridi kes. Kâğıdın sığmadığı yerlerde (araç içi) şeritleri kullan.
+4. Bilgisayarda COLMAP 4.2.1'in CUDA'lı Windows paketini `pc\tools\colmap\` altına aç (`pc\tools\colmap\bin\colmap.exe` olmalı). Python 3.13, `numpy` ve `opencv-python` gerekir.
+5. `pc\baslat.bat` dosyasını çalıştır. Windows güvenlik duvarı sorarsa **yalnızca "Özel ağlar"** kutusunu işaretle. Pencerede yazan adresi ve kodu uygulamadaki "PC'de hassas model" ekranına gir.
+
+### Her taramada
+
+1. **Yeni tarama** → **Hassas**.
+2. İşaretçi kâğıdını nesnenin altına, ya da şeritleri nesnenin yanına koy. Çekim boyunca yerleri değişmemeli.
+3. **Odağı ve ışığı kilitle**'ye bas.
+4. Nesnenin etrafında üç halkayı (alçak, orta, üst) doldur. Telefon sabit durunca fotoğraf kendiliğinden çekilir.
+5. **Bitir**, sonra **PC'ye gönder ve hesapla**. Telefon ve bilgisayar aynı Wi-Fi ağında olmalı.
+6. Sonuç bilgisayarda `E:\Taramalar\<ad>_<tarih>\` klasörüne yazılır: `_mm.stl`, `_mm.obj`, `_mm.ply` ve `rapor.txt`. Telefonda rapor (ölçek kaynağı, kontrol hatası) ve küçültülmüş model görünür.
+
+**Masayı ve çevreyi kes** ayarı: nesne kâğıdın üstünde duruyorsa açık bırak; kâğıt, masa ve arka plan silinir. Araç içinde, yerinde taramada **kapat**: açık kalırsa kâğıt sınırının dışındaki her yer, taradığın parça da dahil, silinir.
+
+Ayrıntılar: [pc/BENIOKU.md](pc/BENIOKU.md).
+
 ## Bilinen sınırlar
 
 - **Alan** modu nesne algılamayı atlayarak çalışır. Gerçek cihazda doğrulanması gerekir.
 - Cihaz üzerindeki model ayrıntı düzeyi "reduced"dır (azaltılmış).
 - Doğruluk: **Nesne** modunda hedef ±1 mm'dir (hedef, garanti değil). **Alan** modunda birkaç mm beklenmelidir.
+- **Hassas** mod ve PC hesabı yalnızca bilgisayarda üretilmiş sahte fotoğraflarla denendi; gerçek cihazda doğrulanması gerekir. Rapordaki kontrol hatası ölçeğin doğruluğudur, yüzey ayrıntısının değil.
