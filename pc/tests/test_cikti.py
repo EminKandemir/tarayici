@@ -63,7 +63,13 @@ class CiktiTesti(unittest.TestCase):
         self.assertEqual(set(r), {"scaled", "scale_source", "tags_seen", "fit_rms_mm", "check_max_mm",
                                   "check_rms_mm", "check_count", "photos_total", "photos_registered",
                                   "triangles", "preview_triangles", "size_mm", "output_folder", "files",
-                                  "seconds", "warnings", "cropped"})
+                                  "seconds", "warnings", "cropped", "notes"})
+        # notes: what the job measured about itself; shown in rapor.txt when there are any
+        import rapor
+        self.assertEqual(r["notes"], [])
+        self.assertNotIn("İŞLEM NOTLARI", rapor.metin_olustur(r, "deneme", "normal", None, []))
+        metin = rapor.metin_olustur({**r, "notes": ["deneme notu"]}, "deneme", "normal", None, [])
+        self.assertIn("İŞLEM NOTLARI\n  - deneme notu", metin)
         with open(os.path.join(r["output_folder"], "rapor.txt"), encoding="utf-8-sig") as dosya:
             self.assertIn("ÖLÇEKSİZ", dosya.read())
 
@@ -133,7 +139,8 @@ class TemizlikTesti(unittest.TestCase):
     def kur(self, kok):
         is_klasoru = os.path.join(kok, "_isler", "0123456789abcdef")
         for klasor in ("foto", "seyrek/0", "seyrek_metin/0", "yogun/stereo/depth_maps", "yogun/images",
-                       "yogun_metin", "etiket/images", "etiket_metin", "_yukleme"):
+                       "yogun_metin", "etiket/images", "etiket_metin", "_yukleme",
+                       "ince/giris", "kaba/stereo/depth_maps"):
             os.makedirs(os.path.join(is_klasoru, klasor))
         for dosya in ("foto/a.jpg", "seyrek/0/images.bin", "veritabani.db", "colmap.log", "is.json",
                       "onizleme.obj", "yogun/fused.ply", "yogun/stereo/depth_maps/a.bin", "etiket/images/a.jpg"):
@@ -161,6 +168,8 @@ class TemizlikTesti(unittest.TestCase):
             islem_hatti.temizle(is_klasoru, False)
             kalan = sorted(os.listdir(is_klasoru))
             self.assertNotIn("etiket", kalan)
+            self.assertNotIn("kaba", kalan)                     # depth maps of the coarse pass
+            self.assertIn("ince", kalan)                        # kept for diagnosis
             self.assertFalse(os.path.exists(os.path.join(is_klasoru, "yogun", "stereo")))
             self.assertTrue(os.path.isfile(os.path.join(is_klasoru, "yogun", "fused.ply")))   # kept for diagnosis
             self.assertIn("veritabani.db", kalan)

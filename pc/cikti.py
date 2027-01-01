@@ -44,7 +44,7 @@ def _cikti_klasoru(kok: str, ad: str) -> str:
 
 def sonuclandir(ham_mesh: str, sonuc: olcek.OlcekSonucu, *, ad: str, kalite: str, cikti_koku: str,
                 is_klasoru: str, foto_sayisi: int, hizalanan: int, uyarilar: list, t0: float,
-                iz=None, iptal=None, kirp: bool = True) -> dict:
+                iz=None, iptal=None, kirp: bool = True, notlar=None) -> dict:
     """COLMAP's raw mesh + the scale result -> the output folder (STL, OBJ,
     PLY, rapor.json, rapor.txt) and the preview for the phone.
     Returns {"rapor": report dict, "onizleme": preview path}."""
@@ -92,7 +92,7 @@ def sonuclandir(ham_mesh: str, sonuc: olcek.OlcekSonucu, *, ad: str, kalite: str
         "triangles": len(f), "preview_triangles": len(of), "size_mm": boyut,
         "output_folder": os.path.normpath(cikti), "files": dosyalar,
         "seconds": round(time.time() - t0, 1), "warnings": uyarilar,
-        "cropped": bilgi["kirpildi"],
+        "cropped": bilgi["kirpildi"], "notes": list(notlar or []),
     })
     kirpma = None
     if bilgi["kirpildi"]:

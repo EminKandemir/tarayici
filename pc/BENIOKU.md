@@ -78,16 +78,47 @@ modelde kalır, dosyalar büyür.
   doğruluğu fotoğrafların keskinliğine, ışığa ve nesnenin dokusuna bağlıdır.
 - **Hizalanan fotoğraf** – kaç fotoğrafın modele katılabildiği. Çoğu
   hizalanmadıysa daha çok ve birbirini daha çok örten fotoğraf çekin.
+- **İşlem notları** (`notes`) – işin kendi hakkında ölçtükleri:
+  - *İnce hizalama*: fotoğrafların birbirine uyumu, işaret köşelerinde piksel
+    olarak, önce ve sonra. 1 pikselin altı iyidir.
+  - *Net olmayan fotoğraf*: işaret kenarları 6 pikselden geniş çıkan
+    fotoğraf sayısı. Odak çekimin başında (yaklaşık 40 cm'de) kilitlenir;
+    telefon sonradan nesneye yaklaşık 33 cm'den yakın ya da 45 cm'den uzak
+    tutulursa fotoğraf bulanır.
+  - *Nesne bölgesi*: sayfanın üstünde bulunan nesnenin kutusu ve o kutudaki
+    nokta sayısı.
 
-Kalite: `normal` 60 fotoğrafta yaklaşık 11-13 dakika sürer (RTX 5070 Ti).
-`high` daha ayrıntılıdır ama çok daha yavaştır: 61 gerçek fotoğrafta derinlik
-adımı 35 dakika, birleştirme 3,5 dakika sürdü (toplam yaklaşık 45 dakika).
-Aynı anda tek iş hesaplanır; sonraki işler sırada bekler.
+Kalite ve süre: nesne işaret sayfasının üstündeyse fotoğrafların yalnızca nesneyi
+gören kısmı işlenir (iki kalitede de yarı çözünürlükte; `high` her pikseli daha
+özenli eşleştirir). 61 gerçek fotoğrafta `high` toplam 17 dakika sürdü
+(RTX 5070 Ti): hizalama 4,5 dk, nesneyi bulma 2,5 dk, derinlik 9,5 dk,
+birleştirme 0,6 dk. Önceki sürümde aynı iş yaklaşık 45 dakikaydı. Sayfa
+görülmezse ya da kesme kapalıysa fotoğrafların tamamı işlenir (`normal` 1600,
+`high` 2400 piksel) ve süre uzar. Aynı anda tek iş hesaplanır; sonraki işler
+sırada bekler.
 
-Bellek: birleştirme adımı bütün fotoğrafları bellekte tutar. Boş bellek
-yetmezse fotoğraflar bu adım için küçültülür ve raporda uyarı çıkar; ince
-ayrıntı biraz azalır. Hesap sırasında tarayıcı gibi büyük programları kapatmak
-yardımcı olur.
+Bellek: birleştirme adımı birlikte işlediği fotoğrafları bellekte tutar. Nesne
+sayfanın üstündeyse yalnızca nesne bölgesi işlendiği için 61 fotoğraf 0,4 GB
+tutar (bütün kareler 2400 pikselde 5 GB'tan fazla tutuyordu). Fotoğrafların
+tamamı işlenirken boş bellek yetmezse fotoğraflar küçültülmez: birbirini yarı
+yarıya örten gruplar hâlinde birleştirilir ve raporda uyarı çıkar. Ayrıntı
+azalmaz, süre biraz uzar.
+
+## Hesap nasıl ilerler
+
+1. **Hizalama** – fotoğrafların çekildiği yerler bulunur (COLMAP).
+2. **İnce hizalama** – her fotoğrafa kendi mercek modeli verilir ve işaret
+   köşeleri bütün fotoğrafları birbirine bağlar. Telefon görüntüyü sabitlemek için
+   algılayıcıyı oynatır; tek ortak mercek modeli bunu karşılamaz. Ölçülen: 61
+   fotoğrafta fotoğrafların birbirine uyumu 2,8 pikselden 0,9 piksele indi.
+   En az iki işaret net görülmüşse yapılır.
+3. **Ölçek** – işaretlerden milimetre ölçeği ve sayfa eksenleri çıkarılır.
+4. **Nesneyi bulma** – küçük boyutlu hızlı bir geçişle sayfanın üstünde duran
+   nesnenin kutusu bulunur.
+5. **Yoğun derinlik ve birleştirme** – yalnızca o kutuyu gören görüntü parçaları
+   işlenir.
+6. **Yüzey** – ağ aralığı nokta sıklığına göre seçilir (iki nokta aralığı
+   kadar); böylece yüzey tek tek noktaların gürültüsünü izlemez.
 
 ## Bilinen sınırlar
 
@@ -96,7 +127,12 @@ yardımcı olur.
 - Keskin dış kenarlarda (özellikle arkasında düz beyaz kâğıt görünen üst
   kenarlarda) 1-2 mm'ye varan ince bir "dudak" oluşabilir. Düz yüzeyler
   bundan etkilenmez; ölçüyü kenardan değil yüzeyden alın.
-- Parlak, saydam ya da desensiz (tek renk) yüzeyler iyi çıkmaz.
+- Parlak, saydam ya da desensiz (tek renk) yüzeyler iyi çıkmaz. Ölçülmüş örnek:
+  aynı 61 fotoğrafta benekli işaret kâğıdı 0,1 mm, düz kirli beyaz mat plastik
+  0,2 mm gürültüyle çıktı ve yüzeyi pürüzlü göründü. Fotoğraftan ölçüm yüzeydeki
+  deseni eşleştirir; desen yoksa eşleştirecek bir şey kalmaz. Çaresi yüzeye desen
+  vermektir (tarama spreyi, pudra, kâğıt bant parçaları) ve daha çok fotoğraf
+  çekmektir (100 ve üstü).
 - A4 işaret sayfası görülmezse (yalnızca şerit ya da hiç işaret) ya da kesme kapalıysa kırpma
   yapılmaz: masa ve arka plan da modele girer, dosyalar yüzlerce MB olabilir.
 

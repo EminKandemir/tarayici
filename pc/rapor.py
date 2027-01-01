@@ -75,6 +75,8 @@ def metin_olustur(rapor: dict, ad: str, kalite: str, kirpma: str | None, sureler
     s += ["", "DOSYALAR", f"  Klasör: {r['output_folder']}"]
     s += [f"    {d}" for d in r["files"]]
     s.append("  STL: 3B yazıcı ve CAD için; OBJ ve PLY: aynı model, başka programlar için.")
+    if r.get("notes"):
+        s += ["", "İŞLEM NOTLARI"] + [f"  - {n}" for n in r["notes"]]
     if r["warnings"]:
         s += ["", "UYARILAR"] + [f"  - {u}" for u in r["warnings"]]
     s += ["", "SÜRELER"] + [f"  {ad_:<18}: {_tr(sn, 1)} sn" for ad_, sn in sureler]
