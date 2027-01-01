@@ -79,10 +79,15 @@ modelde kalır, dosyalar büyür.
 - **Hizalanan fotoğraf** – kaç fotoğrafın modele katılabildiği. Çoğu
   hizalanmadıysa daha çok ve birbirini daha çok örten fotoğraf çekin.
 
-Kalite: `normal` 60 fotoğrafta yaklaşık 11-13 dakika sürer (RTX 5070 Ti);
-`high` daha ayrıntılıdır ama çok daha yavaştır (30 fotoğraf 18 dakika sürdü;
-60 fotoğraf bir saati bulabilir). Aynı anda tek iş hesaplanır; sonraki işler
-sırada bekler.
+Kalite: `normal` 60 fotoğrafta yaklaşık 11-13 dakika sürer (RTX 5070 Ti).
+`high` daha ayrıntılıdır ama çok daha yavaştır: 61 gerçek fotoğrafta derinlik
+adımı 35 dakika, birleştirme 3,5 dakika sürdü (toplam yaklaşık 45 dakika).
+Aynı anda tek iş hesaplanır; sonraki işler sırada bekler.
+
+Bellek: birleştirme adımı bütün fotoğrafları bellekte tutar. Boş bellek
+yetmezse fotoğraflar bu adım için küçültülür ve raporda uyarı çıkar; ince
+ayrıntı biraz azalır. Hesap sırasında tarayıcı gibi büyük programları kapatmak
+yardımcı olur.
 
 ## Bilinen sınırlar
 

@@ -19,7 +19,11 @@ def _goruntude_bul(yol: str, gecerli: frozenset) -> dict:
     if not hasattr(_yerel, "dedektor"):
         _yerel.dedektor = isaretler.dedektor_olustur()  # one detector per thread
     veri = np.fromfile(yol, dtype=np.uint8)             # works with any path characters
-    gri = cv2.imdecode(veri, cv2.IMREAD_GRAYSCALE)
+    # Pixels exactly as stored.  Phone photos are stored sideways with an EXIF
+    # "rotate" mark; COLMAP ignores the mark (and copies it to the undistorted
+    # images), so its cameras are in the stored pixel grid.  OpenCV would turn
+    # the image by default and every corner would land in the wrong place.
+    gri = cv2.imdecode(veri, cv2.IMREAD_GRAYSCALE | cv2.IMREAD_IGNORE_ORIENTATION)
     if gri is None:
         return {}
     return isaretler.etiketleri_bul(gri, _yerel.dedektor, gecerli)

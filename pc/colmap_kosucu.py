@@ -57,7 +57,8 @@ class Kosucu:
         tam += [str(a) for a in argumanlar]
         kuyruk = collections.deque(maxlen=60)
         bayrak = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        gunluk = open(self.gunluk_yolu, "a", encoding="utf-8") if self.gunluk_yolu else None
+        # line buffered: the log on disk shows where a long step is
+        gunluk = open(self.gunluk_yolu, "a", encoding="utf-8", buffering=1) if self.gunluk_yolu else None
         try:
             if gunluk:
                 gunluk.write("\n$ colmap " + " ".join(tam[1:]) + "\n")

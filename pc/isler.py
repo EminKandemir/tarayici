@@ -216,6 +216,7 @@ class IsDeposu:
                 is_.mesaj = f"{len(is_.fotolar)} fotoğraf işleniyor."
                 is_.kosucu = Kosucu(self.ayar["colmap"], is_.klasor, os.path.join(is_.klasor, "colmap.log"))
                 kosucu = is_.kosucu
+            is_.kaydet()                    # is.json says "running" while it runs
 
             def bildir(adim: str, ilerleme: float, _is=is_) -> None:
                 with _is.kilit:

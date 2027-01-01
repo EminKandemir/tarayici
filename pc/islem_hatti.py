@@ -16,6 +16,7 @@ the tags are measured on a second, full-size undistorted copy.
 from __future__ import annotations
 
 import ctypes
+import math
 import os
 import re
 import shutil
@@ -59,7 +60,8 @@ ADIMLAR = {
 }
 
 
-def _ram_gb() -> float:
+def _bellek_gb() -> tuple:
+    """(total, free) physical memory in GB."""
     class Durum(ctypes.Structure):
         _fields_ = [("uzunluk", ctypes.c_ulong), ("yuk", ctypes.c_ulong)] + \
                    [(ad, ctypes.c_ulonglong) for ad in "abcdefg"]
@@ -67,9 +69,33 @@ def _ram_gb() -> float:
         d = Durum()
         d.uzunluk = ctypes.sizeof(Durum)
         ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(d))
-        return d.a / 2 ** 30
+        return d.a / 2 ** 30, d.b / 2 ** 30
     except Exception:
-        return 8.0
+        return 8.0, 4.0
+
+
+# stereo_fusion keeps, for every pixel of every photo: colour (3 bytes),
+# depth (4), normal (12) and a visited mark (1).
+BIRLESTIRME_BAYT_PIKSEL = 20
+BIRLESTIRME_RAM_PAYI = 0.6        # share of the free memory fusion may use
+
+
+def birlestirme_ayari(goruntu_sayisi: int, genislik: int, yukseklik: int, bos_ram_gb: float):
+    """(cache size in GB, image size limit or None) for stereo_fusion.
+
+    Fusion follows each surface point from one photo into all the others.
+    When its cache holds less than the whole job it reloads photos from
+    disk for almost every point (measured: 61 photos at 2400 px with a
+    4 GB cache - 1 of 61 photos fused after 36 minutes).  So the cache is
+    always larger than the data, and when the free memory cannot hold the
+    data the photos are made smaller for fusion instead."""
+    butce = max(1.0, min(32.0, bos_ram_gb * BIRLESTIRME_RAM_PAYI))
+    gerek = goruntu_sayisi * genislik * yukseklik * BIRLESTIRME_BAYT_PIKSEL / 2 ** 30
+    sinir = None
+    if gerek > butce:
+        sinir = max(400, int(max(genislik, yukseklik) * math.sqrt(butce / gerek)))
+        gerek = butce
+    return max(8, int(math.ceil(gerek * 2))), sinir
 
 
 def _sil(yol: str, kok: str) -> None:
@@ -219,7 +245,7 @@ def calistir(is_klasoru: str, ad: str, kalite: str, isaretler, ayar: dict, kosuc
         raise IslemHatasi(f"Diskte yer az ({bos_gb:.1f} GB boş); en az {EN_AZ_BOS_ALAN_GB:.0f} GB gerekli.")
     if not os.path.isfile(kosucu.colmap_exe):
         raise IslemHatasi("COLMAP bulunamadı: " + kosucu.colmap_exe)
-    onbellek = str(int(min(16, max(2, _ram_gb() * 0.3))))
+    onbellek = str(int(min(16, max(2, _bellek_gb()[0] * 0.3))))
     iz = _Izleyici(bildir, kosucu)
     basarili = False
     try:
@@ -263,6 +289,7 @@ def calistir(is_klasoru: str, ad: str, kalite: str, isaretler, ayar: dict, kosuc
                          "--output_type", "COLMAP", "--max_image_size", str(k["boyut"])],
                         _sayac(r"Undistorting image \[(\d+)/(\d+)\]", iz, bolen=2.0 * hizalanan))
         kameralar, goruntuler = _yogun_kameralari_hazirla(kosucu, yogun, os.path.join(is_klasoru, "yogun_metin"))
+        yogun_kam = next(iter(kameralar.values()))      # size of the dense images
         etiket_goruntuleri = os.path.join(yogun, "images")
         if max(kam.genislik, kam.yukseklik) > k["boyut"]:
             # The photos are larger than the dense size: measure the tags on
@@ -296,12 +323,19 @@ def calistir(is_klasoru: str, ad: str, kalite: str, isaretler, ayar: dict, kosuc
         # 6. Fusion into one point cloud.
         iz.adim("birlestirme")
         bulut = os.path.join(yogun, "fused.ply")
-        kosucu.calistir("stereo_fusion",
-                        ["--workspace_path", yogun, "--workspace_format", "COLMAP",
-                         "--input_type", "geometric", "--output_path", bulut,
-                         "--StereoFusion.min_num_pixels", str(_en_az_destek(hizalanan)),
-                         "--StereoFusion.use_cache", "1", "--StereoFusion.cache_size", onbellek],
-                        _sayac(r"Fusing image \[(\d+)/(\d+)\]", iz))
+        bos_ram = _bellek_gb()[1]
+        birlestirme_onbellegi, boyut_siniri = birlestirme_ayari(
+            hizalanan, yogun_kam.genislik, yogun_kam.yukseklik, bos_ram)
+        birlestirme = ["--workspace_path", yogun, "--workspace_format", "COLMAP",
+                       "--input_type", "geometric", "--output_path", bulut,
+                       "--StereoFusion.min_num_pixels", str(_en_az_destek(hizalanan)),
+                       "--StereoFusion.use_cache", "1",
+                       "--StereoFusion.cache_size", str(birlestirme_onbellegi)]
+        if boyut_siniri is not None:
+            birlestirme += ["--StereoFusion.max_image_size", str(boyut_siniri)]
+            uyarilar.append(f"Boş bellek az olduğu için ({bos_ram:.1f} GB) birleştirme {boyut_siniri} piksele "
+                            "küçültüldü; ince ayrıntı biraz azalır. Diğer programları kapatmak yardımcı olur.")
+        kosucu.calistir("stereo_fusion", birlestirme, _sayac(r"Fusing image \[(\d+)/(\d+)\]", iz))
         # 7. Surface.
         iz.adim("yuzey")
         ham_mesh = os.path.join(yogun, "meshed-poisson.ply")
